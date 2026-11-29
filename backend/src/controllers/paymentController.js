@@ -135,7 +135,9 @@ export const createPayment = asyncHandler(async (req, res) => {
   const items = rawItems.map((it) => ({ feeType: it?.feeType, amount: Number(it?.amount) }));
 
   if (!studentRef) throw new ApiError(400, 'Student is required');
-  if (!paymentMethod) throw new ApiError(400, 'Payment method is required');
+  const normalizedMethod = String(paymentMethod || '').trim().toUpperCase();
+  const allowedMethods = ['CASH', 'BANK', 'MOBILE_MONEY', 'OTHER'];
+  if (!allowedMethods.includes(normalizedMethod)) throw new ApiError(400, 'Select a valid payment method');
   // The depositor ("Paid by") is captured on every payment so the receipt and
   // the payments list always show who actually paid.
   if (!String(payerName || '').trim()) {
@@ -246,7 +248,7 @@ export const createPayment = asyncHandler(async (req, res) => {
       term: student.term,
       feeType,
       amount,
-      paymentMethod,
+      paymentMethod: normalizedMethod,
       payerName: String(payerName || '').trim(),
       paymentDate: payDate,
       dueDate: due,
@@ -283,7 +285,7 @@ export const createPayment = asyncHandler(async (req, res) => {
         student: `${student.studentId} - ${student.firstName} ${student.lastName}`,
         feeType: doc.feeType,
         amount: doc.amount,
-        paymentMethod,
+        paymentMethod: normalizedMethod,
         balanceAfter: doc.balanceAfter,
       },
     });
@@ -356,6 +358,10 @@ export const updatePayment = asyncHandler(async (req, res) => {
   const before = doc.toObject();
   const allowed = ['amount', 'paymentMethod', 'paymentDate', 'feeType', 'note', 'payerName', 'dueDate'];
   for (const key of allowed) if (req.body[key] !== undefined && req.body[key] !== '') doc[key] = req.body[key];
+  const normalizedMethod = String(doc.paymentMethod || '').trim().toUpperCase();
+  const allowedMethods = ['CASH', 'BANK', 'MOBILE_MONEY', 'OTHER'];
+  if (!allowedMethods.includes(normalizedMethod)) throw new ApiError(400, 'Select a valid payment method');
+  doc.paymentMethod = normalizedMethod;
   if (Number(doc.amount) <= 0) throw new ApiError(400, 'Payment amount cannot be negative');
   if (!Number.isInteger(Number(doc.amount))) throw new ApiError(400, 'Payment amount must be a whole number');
   if (!String(doc.payerName || '').trim()) {
