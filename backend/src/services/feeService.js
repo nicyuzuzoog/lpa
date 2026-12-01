@@ -159,7 +159,9 @@ export async function getStudentFeeSummary(student, { feeType = null } = {}) {
     // Uniform is tracked per its own payments (never part of the waterfall).
     const ob = obligations.find((o) => o.feeType === s.feeType);
     const paid = s.feeType === 'UNIFORM' ? paidMap.UNIFORM || 0 : allocation[s.feeType] || 0;
-    const required = ob?.required ?? s.requiredAmount;
+    let required = ob?.required ?? s.requiredAmount;
+    // Uniform is optional: only students who paid (fully or partially) keep a uniform amount.
+    if (s.feeType === 'UNIFORM' && paid <= 0) required = 0;
     rows.push({
       feeType: s.feeType,
       required,
@@ -273,8 +275,10 @@ export async function batchFeeSummaries(students) {
     }
     for (const st of sts) {
       const ob = obligations.find((o) => o.feeType === st.feeType);
-      const required = ob?.required ?? st.requiredAmount;
+      let required = ob?.required ?? st.requiredAmount;
       const paid = st.feeType === 'UNIFORM' ? paidMap.UNIFORM || 0 : allocation[st.feeType] || 0;
+      // Uniform is optional: only students who paid (fully or partially) keep a uniform amount.
+      if (st.feeType === 'UNIFORM' && paid <= 0) required = 0;
       rows.push({
         feeType: st.feeType,
         required,
