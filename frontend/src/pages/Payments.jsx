@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { get, post, put } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { money, formatDate, statusColor, feeTypeLabel, paymentMethodLabel } from '../utils/format.js';
+import { money, formatDate, statusColor, feeTypeLabel, paymentMethodLabel, PAYMENT_METHOD_OPTIONS } from '../utils/format.js';
 import { isPositive, isIntInRange, isFutureDate } from '../utils/validate.js';
 import { exportPdf, exportExcel, moneyFormat } from '../utils/export.js';
 import { PageHeader, Spinner, Badge, Toolbar } from '../components/ui.jsx';
@@ -321,7 +321,7 @@ export default function Payments() {
     e.preventDefault();
     if (!form.student) return toast.error('Select a student');
     const paymentMethod = String(form.paymentMethod || '').trim().toUpperCase();
-    const allowedMethods = ['CASH', 'BANK', 'MOBILE_MONEY', 'OTHER'];
+    const allowedMethods = PAYMENT_METHOD_OPTIONS;
     if (!allowedMethods.includes(paymentMethod)) return toast.error('Select a valid payment method');
     if (!form.payerName.trim()) return toast.error('Enter the name of the person who paid');
 
@@ -379,7 +379,7 @@ export default function Payments() {
   const doEdit = async (e) => {
     e.preventDefault();
     const paymentMethod = String(form.paymentMethod || '').trim().toUpperCase();
-    const allowedMethods = ['CASH', 'BANK', 'MOBILE_MONEY', 'OTHER'];
+    const allowedMethods = PAYMENT_METHOD_OPTIONS;
     if (!allowedMethods.includes(paymentMethod)) return toast.error('Select a valid payment method');
     if (!form.reason || !form.reason.trim()) return toast.error('A reason is required to correct a payment');
     if (!isPositive(form.amount)) return toast.error('Enter a valid payment amount greater than 0');
@@ -459,7 +459,7 @@ export default function Payments() {
           </Select>
           <Select value={filters.paymentMethod} onChange={(e) => setFilter('paymentMethod', e.target.value)}>
             <option value="">All methods</option>
-            {['CASH', 'BANK', 'MOBILE_MONEY', 'OTHER'].map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
+            {PAYMENT_METHOD_OPTIONS.map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
           </Select>
           <Select value={filters.status} onChange={(e) => setFilter('status', e.target.value)}>
             <option value="">All statuses</option>
@@ -650,7 +650,7 @@ export default function Payments() {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Payment Method" required>
               <Select value={form.paymentMethod} onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}>
-                {['CASH', 'BANK', 'MOBILE_MONEY', 'OTHER'].map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
+                {PAYMENT_METHOD_OPTIONS.map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
               </Select>
             </Field>
             <Field label="Payment Date">
@@ -762,7 +762,7 @@ export default function Payments() {
             </Field>
             <Field label="Payment Method">
               <Select value={form.paymentMethod} onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}>
-                {['CASH', 'BANK', 'MOBILE_MONEY', 'OTHER'].map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
+                {PAYMENT_METHOD_OPTIONS.map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
               </Select>
             </Field>
             <Field label="Paid by (depositor name)" required hint="The name of the person who actually paid (parent, guardian or student).">

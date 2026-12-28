@@ -137,7 +137,7 @@ export const createPayment = asyncHandler(async (req, res) => {
 
   if (!studentRef) throw new ApiError(400, 'Student is required');
   const normalizedMethod = String(paymentMethod || '').trim().toUpperCase();
-  const allowedMethods = ['CASH', 'BANK', 'MOBILE_MONEY', 'OTHER'];
+  const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'BANK', 'OTHER'];
   if (!allowedMethods.includes(normalizedMethod)) throw new ApiError(400, 'Select a valid payment method');
   // The depositor ("Paid by") is captured on every payment so the receipt and
   // the payments list always show who actually paid.
@@ -360,7 +360,7 @@ export const updatePayment = asyncHandler(async (req, res) => {
   const allowed = ['amount', 'paymentMethod', 'paymentDate', 'feeType', 'note', 'payerName', 'dueDate'];
   for (const key of allowed) if (req.body[key] !== undefined && req.body[key] !== '') doc[key] = req.body[key];
   const normalizedMethod = String(doc.paymentMethod || '').trim().toUpperCase();
-  const allowedMethods = ['CASH', 'BANK', 'MOBILE_MONEY', 'OTHER'];
+  const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'BANK', 'OTHER'];
   if (!allowedMethods.includes(normalizedMethod)) throw new ApiError(400, 'Select a valid payment method');
   doc.paymentMethod = normalizedMethod;
   if (Number(doc.amount) <= 0) throw new ApiError(400, 'Payment amount cannot be negative');

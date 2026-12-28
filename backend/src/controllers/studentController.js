@@ -80,7 +80,7 @@ export const getStudent = asyncHandler(async (req, res) => {
 });
 
 export const createStudent = asyncHandler(async (req, res) => {
-  const { firstName, lastName, gender, dateOfBirth, class: classId, academicYear, term, status, motherPhone, fatherPhone, photo, notes, studentId, eatsAtSchool } = req.body;
+  const { firstName, lastName, gender, dateOfBirth, class: classId, academicYear, term, status, motherPhone, fatherPhone, photo, notes, studentId, eatsAtSchool, isNewcomer, newcomerCharge } = req.body;
 
   if (!firstName || !lastName || !gender || !classId || !academicYear || !term) {
     throw new ApiError(400, 'First name, last name, gender, class, academic year and term are required');
@@ -107,6 +107,8 @@ export const createStudent = asyncHandler(async (req, res) => {
     academicYear,
     term,
     status: status || 'ACTIVE',
+    isNewcomer: !!isNewcomer,
+    newcomerCharge: Math.max(0, Number(newcomerCharge) || 0),
     eatsAtSchool: !!eatsAtSchool,
     ...(feeOverrides ? { feeOverrides } : {}),
     motherPhone: motherPhone || '',
@@ -203,9 +205,13 @@ export const updateStudent = asyncHandler(async (req, res) => {
   if (!doc) throw new ApiError(404, 'Student not found');
   const before = doc.toObject();
 
-  const allowed = ['firstName', 'lastName', 'gender', 'dateOfBirth', 'class', 'academicYear', 'term', 'status', 'motherPhone', 'fatherPhone', 'photo', 'notes', 'eatsAtSchool', 'feeOverrides'];
+  const allowed = ['firstName', 'lastName', 'gender', 'dateOfBirth', 'class', 'academicYear', 'term', 'status', 'isNewcomer', 'newcomerCharge', 'motherPhone', 'fatherPhone', 'photo', 'notes', 'eatsAtSchool', 'feeOverrides'];
   for (const key of allowed) {
     if (key === 'feeOverrides' || req.body[key] === undefined) continue;
+    if (key === 'newcomerCharge') {
+      doc[key] = Math.max(0, Number(req.body[key]) || 0);
+      continue;
+    }
     doc[key] = req.body[key] === '' && ['motherPhone', 'fatherPhone', 'photo', 'notes'].includes(key) ? '' : req.body[key];
   }
 

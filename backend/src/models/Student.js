@@ -14,6 +14,9 @@ const studentSchema = new mongoose.Schema(
     academicYear: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicYear', required: true },
     term: { type: String, required: true },
     status: { type: String, enum: STUDENT_STATUSES, default: 'ACTIVE' },
+    isNewcomer: { type: Boolean, default: false },
+    // Extra one-time/term charge for newcomers (beyond standard school fees). 0 = none.
+    newcomerCharge: { type: Number, default: 0, min: 0 },
     eatsAtSchool: { type: Boolean, default: false },
     // Per-student fee overrides (discounts). When a value is set it replaces
     // the class fee-structure amount for that fee type; null = standard amount.

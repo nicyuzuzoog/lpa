@@ -68,8 +68,18 @@ export function isRedStatus(status) {
 }
 
 export function paymentMethodLabel(m) {
-  return { CASH: 'Cash', BANK: 'Bank', MOBILE_MONEY: 'Mobile Money', OTHER: 'Other' }[m] || m;
+  return {
+    CASH: 'Cash',
+    BANK_OF_KIGALI: 'Bank of Kigali',
+    EQUITY_BANK: 'Equity Bank',
+    URUBUTO_PAY: 'Urubuto Pay',
+    MOBILE_MONEY: 'Mobile Money',
+    BANK: 'Bank (Other)',
+    OTHER: 'Other',
+  }[m] || m;
 }
+
+export const PAYMENT_METHOD_OPTIONS = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'OTHER'];
 
 export function feeTypeLabel(t) {
   return { SCHOOL_FEES: 'School Fees', MATERIALS: 'Materials', UNIFORM: 'Uniform', MEALS: 'School Meals', OTHER: 'Other' }[t] || t;

@@ -17,7 +17,7 @@ const EMPTY_OVERRIDES = Object.fromEntries(FEE_OVERRIDE_TYPES.map((t) => [t, '']
 
 const EMPTY = {
   firstName: '', lastName: '', gender: 'MALE', dateOfBirth: '', class: '', academicYear: '',
-  term: '', status: 'ACTIVE', eatsAtSchool: false, motherPhone: '', fatherPhone: '', notes: '',
+  term: '', status: 'ACTIVE', isNewcomer: false, newcomerCharge: '', eatsAtSchool: false, motherPhone: '', fatherPhone: '', notes: '',
   feeOverrides: { ...EMPTY_OVERRIDES },
 };
 
@@ -91,6 +91,8 @@ export default function Students() {
       academicYear: student.academicYear?._id || student.academicYear,
       term: student.term,
       status: student.status,
+      isNewcomer: !!student.isNewcomer,
+      newcomerCharge: student.newcomerCharge ?? '',
       eatsAtSchool: !!student.eatsAtSchool,
       motherPhone: student.motherPhone || '',
       fatherPhone: student.fatherPhone || '',
@@ -122,7 +124,11 @@ export default function Students() {
       if (!Number.isFinite(n) || n < 0) return toast.error(`Enter a valid discount amount for ${feeTypeLabel(t)}`);
       feeOverrides[t] = n;
     }
-    const payload = { ...form, feeOverrides };
+    const payload = {
+      ...form,
+      newcomerCharge: form.newcomerCharge === '' ? 0 : Number(form.newcomerCharge),
+      feeOverrides,
+    };
     setSaving(true);
     try {
       if (editing) {
@@ -206,8 +212,28 @@ export default function Students() {
             {
               key: 'meals',
               label: 'Meals',
-              render: (r) =>
-                r.eatsAtSchool ? <Badge className="bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400">Eats at school</Badge> : <span className="text-gray-300 dark:text-gray-600">—</span>,
+              render: (r) => (
+                <label className="inline-flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={!!r.eatsAtSchool}
+                    onChange={async (e) => {
+                      const checked = e.target.checked;
+                      try {
+                        await put(`/students/${r._id}`, { eatsAtSchool: checked });
+                        setItems((prev) => prev.map((x) => (x._id === r._id ? { ...x, eatsAtSchool: checked } : x)));
+                      } catch (err) { toast.error(err.message); }
+                    }}
+                    className="h-4 w-4 rounded border-gray-300 text-green-600 focus:ring-green-500"
+                  />
+                  <span className={r.eatsAtSchool ? 'text-blue-700 dark:text-blue-400' : 'text-gray-400'}>{r.eatsAtSchool ? 'Yes' : 'No'}</span>
+                </label>
+              ),
+            },
+            {
+              key: 'isNewcomer',
+              label: 'Newcomer',
+              render: (r) => r.isNewcomer ? <Badge className="bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400">New</Badge> : <span className="text-gray-300 dark:text-gray-600">—</span>,
             },
             {
               key: 'discounts',
@@ -313,6 +339,20 @@ export default function Students() {
           <Field label="Father Phone" hint="Optional">
             <Input value={form.fatherPhone} onChange={(e) => setForm({ ...form, fatherPhone: e.target.value })} placeholder="e.g. 0787654321" />
           </Field>
+          <Field label="Newcomer" hint="Tick if this student is new to the school (not a returning student).">
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">
+              <input
+                type="checkbox"
+                checked={!!form.isNewcomer}
+                onChange={(e) => setForm({ ...form, isNewcomer: e.target.checked })}
+                className="h-4 w-4 rounded border-gray-300 dark:border-gray-600 text-green-600 focus:ring-green-500"
+              />
+              Newcomer (new to school)
+            </label>
+          </Field>
+          <Field label="Newcomer Extra Charge (RWF)" hint="Optional extra fee for newcomers (beyond standard school fees).">
+            <Input type="number" min="0" value={form.newcomerCharge} onChange={(e) => setForm({ ...form, newcomerCharge: e.target.value })} placeholder="e.g. 10000" disabled={!form.isNewcomer} />
+          </Field>
           <Field label="School Feeding" hint="Tick if the student eats at the school — the meal charge is added to their fees.">
             <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">
               <input
@@ -324,6 +364,23 @@ export default function Students() {
               Eats at school
             </label>
           </Field>
+          <div className="sm:col-span-2 rounded-xl border border-amber-100 bg-amber-50/60 p-3 dark:border-amber-900/40 dark:bg-amber-950/20">
+            <p className="text-sm font-medium text-amber-800 dark:text-amber-300">Fee discounts / specific amounts (optional)</p>
+            <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Leave blank to use the standard class fee. Set an amount to give a discount or set a specific fee for this student.</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {FEE_OVERRIDE_TYPES.filter((t) => t !== 'UNIFORM').map((t) => (
+                <Field key={t} label={`${feeTypeLabel(t)} amount`}>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={form.feeOverrides?.[t] ?? ''}
+                    onChange={(e) => setForm((f) => ({ ...f, feeOverrides: { ...f.feeOverrides, [t]: e.target.value } }))}
+                    placeholder="Standard"
+                  />
+                </Field>
+              ))}
+            </div>
+          </div>
           <p className="sm:col-span-2 rounded-lg bg-green-50 dark:bg-green-950/40 px-3 py-2 text-xs text-green-700 dark:text-green-400">
             Guardian/parent names are not required. Mother and father phone numbers are both optional.
           </p>

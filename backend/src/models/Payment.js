@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 
-export const PAYMENT_METHODS = ['CASH', 'BANK', 'MOBILE_MONEY', 'OTHER'];
+export const PAYMENT_METHODS = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'BANK', 'OTHER'];
 export const PAYMENT_STATUSES = ['ACTIVE', 'REVERSED', 'VOID'];
 
 const paymentSchema = new mongoose.Schema(
