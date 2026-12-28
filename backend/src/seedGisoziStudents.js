@@ -41,15 +41,27 @@ function classOrder(name) {
 
 function esc(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
+async function dropIndexIfExists(model, indexName) {
+  try { await model.collection.dropIndex(indexName); console.log(`Dropped index ${indexName} on ${model.modelName}`); }
+  catch (e) { /* ignore */ }
+}
+
 async function run() {
   await mongoose.connect(config.mongoUri);
-  console.log('Connected');
+  console.log("Connected");
 
-  const branch = await Branch.findOne({ code: 'GISOZI' });
-  if (!branch) throw new Error('GISOZI branch not found. Run migrate:branches first.');
+  // Fix old global unique indexes (safe if already fixed)
+  await dropIndexIfExists(SchoolClass, "name_1");
+  await dropIndexIfExists(AcademicYear, "name_1");
+  await dropIndexIfExists(Setting, "key_1");
+  await dropIndexIfExists(FeeStructure, "academicYear_1_term_1_class_1_feeType_1");
+  await Promise.all([SchoolClass.syncIndexes(), AcademicYear.syncIndexes(), Setting.syncIndexes(), FeeStructure.syncIndexes()]);
 
-  const yearName = process.env.ACADEMIC_YEAR || '2026';
-  const term = process.env.TERM || 'Term 1';
+  const branch = await Branch.findOne({ code: "GISOZI" });
+  if (!branch) throw new Error("GISOZI branch not found. Run migrate:branches first.");
+
+  const yearName = process.env.ACADEMIC_YEAR || "2026";
+  const term = process.env.TERM || "Term 1";
 
   let year = await AcademicYear.findOne({ branch: branch._id, name: yearName });
   if (!year) {
@@ -57,11 +69,11 @@ async function run() {
       branch: branch._id,
       name: yearName,
       isActive: true,
-      terms: [{ name: 'Term 1' }, { name: 'Term 2' }, { name: 'Term 3' }],
+      terms: [{ name: "Term 1" }, { name: "Term 2" }, { name: "Term 3" }],
     });
-    console.log('Created academic year:', yearName);
+    console.log("Created academic year:", yearName);
   } else {
-    console.log('Using academic year:', yearName);
+    console.log("Using academic year:", yearName);
   }
 
   let createdClasses = 0;
@@ -71,16 +83,16 @@ async function run() {
 
   for (const group of DATA.classes) {
     const name = String(group.class).trim().toUpperCase();
-    const level = name.startsWith('N') ? 'NURSERY' : 'PRIMARY';
+    const level = name.startsWith("N") ? "NURSERY" : "PRIMARY";
     let cls = await SchoolClass.findOne({ branch: branch._id, name });
     if (!cls) {
-      cls = await SchoolClass.create({ branch: branch._id, name, level, order: classOrder(name), status: 'ACTIVE' });
+      cls = await SchoolClass.create({ branch: branch._id, name, level, order: classOrder(name), status: "ACTIVE" });
       createdClasses++;
-      console.log('Created class:', name);
+      console.log("Created class:", name);
     }
 
     for (const s of group.students) {
-      const full = String(s.name || '').trim().replace(/\s+/g, ' ');
+      const full = String(s.name || "").trim().replace(/\s+/g, " ");
       if (!full) continue;
       const { firstName, lastName } = splitName(full);
       const key = `${firstName.toLowerCase()}|${lastName.toLowerCase()}|${cls._id}|${year._id}|${term}`;
@@ -88,8 +100,8 @@ async function run() {
 
       const existing = await Student.findOne({
         branch: branch._id,
-        firstName: new RegExp(`^${esc(firstName)}$`, 'i'),
-        lastName: new RegExp(`^${esc(lastName)}$`, 'i'),
+        firstName: new RegExp(`^${esc(firstName)}$`, "i"),
+        lastName: new RegExp(`^${esc(lastName)}$`, "i"),
         class: cls._id,
         academicYear: year._id,
         term,
@@ -97,17 +109,17 @@ async function run() {
       if (existing) { seen.add(key); skippedStudents++; continue; }
 
       const y = new Date().getFullYear();
-      const studentId = `STU-${y}-${pad(await nextSequence('student'), 4)}`;
+      const studentId = `STU-${y}-${pad(await nextSequence("student"), 4)}`;
       await Student.create({
         branch: branch._id,
         studentId,
         firstName,
         lastName,
-        gender: 'MALE', // default; edit later in UI
+        gender: "MALE", // default; edit later in UI
         class: cls._id,
         academicYear: year._id,
         term,
-        status: 'ACTIVE',
+        status: "ACTIVE",
         isNewcomer: false,
         eatsAtSchool: false,
       });
