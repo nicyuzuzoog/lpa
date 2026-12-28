@@ -38,10 +38,22 @@ export default function Users() {
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    get('/branches').then((d) => setBranches(d.items || [])).catch(() => {});
+    get('/branches').then((d) => {
+      const items = d.items || [];
+      setBranches(items);
+      // default to active/selected branch for new users
+      const stored = localStorage.getItem('sms_branch') || '';
+      const fallback = items.find((b) => b._id === stored)?._id || items.find((b) => b.isMain)?._id || items[0]?._id || '';
+      setForm((f) => ({ ...f, branch: f.branch || fallback }));
+    }).catch(() => {});
   }, []);
 
-  const openCreate = () => { setForm({ ...EMPTY, branch: localStorage.getItem('sms_branch') || '' }); setModal('create'); };
+  const openCreate = () => {
+    const stored = localStorage.getItem('sms_branch') || '';
+    const fallback = branches.find((b) => b._id === stored)?._id || branches.find((b) => b.isMain)?._id || branches[0]?._id || '';
+    setForm({ ...EMPTY, branch: fallback });
+    setModal('create');
+  };
   const openEdit = (u) => {
     setForm({
       fullName: u.fullName,
@@ -159,11 +171,14 @@ export default function Users() {
             </Field>
           </div>
           {!isGlobalRole && (
-            <Field label="Branch" hint="Accountants are assigned to one branch.">
+            <Field label="Branch" hint="Accountants are assigned to one branch. If you leave it, the active branch will be used.">
               <Select value={form.branch} onChange={(e) => setForm({ ...form, branch: e.target.value })}>
                 <option value="">Select branch…</option>
                 {branches.map((b) => <option key={b._id} value={b._id}>{b.name}{b.isMain ? ' (Main)' : ''}</option>)}
               </Select>
+              {branches.length === 0 && (
+                <p className="mt-1 text-xs text-amber-600">No branches found. Run migration first: <code>npm run migrate:branches</code> (backend), then refresh.</p>
+              )}
             </Field>
           )}
           <Field label={modal === 'create' ? 'Password' : 'New Password'} required={modal === 'create'} hint={modal !== 'create' ? 'Leave blank to keep unchanged.' : ''}>
