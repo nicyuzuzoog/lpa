@@ -5,6 +5,7 @@ export const PAYMENT_STATUSES = ['ACTIVE', 'REVERSED', 'VOID'];
 
 const paymentSchema = new mongoose.Schema(
   {
+    branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null, index: true },
     receiptNumber: { type: String, required: true, unique: true, uppercase: true, trim: true },
     student: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
     academicYear: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicYear', required: true },

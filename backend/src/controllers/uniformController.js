@@ -10,6 +10,7 @@ import asyncHandler from '../utils/asyncHandler.js';
 import { parsePagination } from '../utils/sequence.js';
 import { recordAudit, diffObjects } from '../services/auditService.js';
 import { notify } from '../services/notificationService.js';
+import { branchFilter, withBranch } from '../utils/branch.js';
 
 async function stockTx({ uniformItem, type, quantity, date, reason = '' }, user) {
   const qty = Number(quantity) || 0;
@@ -32,7 +33,7 @@ async function stockTx({ uniformItem, type, quantity, date, reason = '' }, user)
 
   await uniformItem.save();
 
-  const tx = await UniformStockTransaction.create({
+  const tx = await UniformStockTransaction.create(withBranch(req, {
     uniformItem: uniformItem._id,
     type,
     quantity: qty,
@@ -40,7 +41,7 @@ async function stockTx({ uniformItem, type, quantity, date, reason = '' }, user)
     date: date || new Date(),
     reason,
     performedBy: user._id,
-  });
+  }));
 
   if (uniformItem.quantityRemaining <= uniformItem.minimumStockLevel && uniformItem.minimumStockLevel > 0) {
     await notify({
@@ -57,7 +58,7 @@ async function stockTx({ uniformItem, type, quantity, date, reason = '' }, user)
 
 export const listItems = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query, 50);
-  const filter = {};
+  const filter = branchFilter(req);
   if (req.query.search) filter.name = new RegExp(String(req.query.search).trim(), 'i');
   if (req.query.gender) filter.gender = req.query.gender;
   if (req.query.size) filter.size = req.query.size;
@@ -75,7 +76,7 @@ export const createItem = asyncHandler(async (req, res) => {
   if (!name) throw new ApiError(400, 'Item name is required');
   if (price === undefined || Number(price) < 0) throw new ApiError(400, 'A valid price is required');
 
-  const doc = await UniformItem.create({
+  const doc = await UniformItem.create(withBranch(req, {
     name,
     gender: gender || 'UNISEX',
     size: size || 'FREE',
@@ -84,17 +85,17 @@ export const createItem = asyncHandler(async (req, res) => {
     minimumStockLevel: Number(minimumStockLevel) || 0,
     unitCost: Number(unitCost) || 0,
     status,
-  });
+  }));
 
   if (doc.quantityReceived > 0) {
-    await UniformStockTransaction.create({
+    await UniformStockTransaction.create(withBranch(req, {
       uniformItem: doc._id,
       type: 'RECEIVED',
       quantity: doc.quantityReceived,
       balanceAfter: doc.quantityRemaining,
       reason: 'Opening stock',
       performedBy: req.user._id,
-    });
+    }));
   }
 
   await recordAudit({ user: req.user, action: 'CREATE', module: 'UNIFORMS', recordId: doc._id, recordLabel: `${doc.name} (${doc.size})`, newValue: doc.toObject() });
@@ -102,7 +103,7 @@ export const createItem = asyncHandler(async (req, res) => {
 });
 
 export const updateItem = asyncHandler(async (req, res) => {
-  const doc = await UniformItem.findById(req.params.id);
+  const doc = await UniformItem.findOne(branchFilter(req, { _id: req.params.id }));
   if (!doc) throw new ApiError(404, 'Uniform item not found');
   const before = doc.toObject();
 
@@ -127,7 +128,7 @@ export const updateItem = asyncHandler(async (req, res) => {
 });
 
 export const recordStockTransaction = asyncHandler(async (req, res) => {
-  const item = await UniformItem.findById(req.params.id);
+  const item = await UniformItem.findOne(branchFilter(req, { _id: req.params.id }));
   if (!item) throw new ApiError(404, 'Uniform item not found');
 
   const { type, quantity, date, reason } = req.body;
@@ -149,7 +150,7 @@ export const recordStockTransaction = asyncHandler(async (req, res) => {
 
 export const listStockTransactions = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query, 30);
-  const filter = {};
+  const filter = branchFilter(req);
   if (req.query.uniformItem) filter.uniformItem = req.query.uniformItem;
   if (req.query.type) filter.type = req.query.type;
 
@@ -190,14 +191,14 @@ export const issueToStudent = asyncHandler(async (req, res) => {
     await stockTx({ uniformItem: line._item, type: 'ISSUED', quantity: line.quantity, reason: `Issued to ${student.studentId}` }, req.user);
   }
 
-  const doc = await UniformIssuance.create({
+  const doc = await UniformIssuance.create(withBranch(req, {
     student: student._id,
     academicYear: yearId,
     term: termName,
     items: lineItems.map(({ _item, ...rest }) => rest),
     notes: notes || '',
     issuedBy: req.user._id,
-  });
+  }));
 
   await recordAudit({
     user: req.user,
@@ -223,7 +224,7 @@ export const issueToStudent = asyncHandler(async (req, res) => {
 
 export const listIssuances = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query);
-  const filter = {};
+  const filter = branchFilter(req);
   if (req.query.student) filter.student = req.query.student;
   if (req.query.academicYear) filter.academicYear = req.query.academicYear;
   if (req.query.term) filter.term = req.query.term;
@@ -244,7 +245,7 @@ export const listIssuances = asyncHandler(async (req, res) => {
 
 // Paid vs issued verification for one student.
 export const verifyStudent = asyncHandler(async (req, res) => {
-  const student = await Student.findById(req.params.id)
+  const student = await Student.findOne(branchFilter(req, { _id: req.params.id }))
     .populate('class', 'name')
     .populate('academicYear', 'name');
   if (!student) throw new ApiError(404, 'Student not found');
@@ -302,7 +303,7 @@ export const verifyStudent = asyncHandler(async (req, res) => {
 // Uniform payments vs remaining balance for one student (uniform is optional — a student
 // may buy none, one part, or the whole package).
 export const studentUniformBalance = asyncHandler(async (req, res) => {
-  const student = await Student.findById(req.params.id)
+  const student = await Student.findOne(branchFilter(req, { _id: req.params.id }))
     .populate('class', 'name')
     .populate('academicYear', 'name');
   if (!student) throw new ApiError(404, 'Student not found');
@@ -350,7 +351,7 @@ export const studentUniformBalance = asyncHandler(async (req, res) => {
 });
 
 export const distributionReport = asyncHandler(async (req, res) => {
-  const filter = {};
+  const filter = branchFilter(req);
   if (req.query.academicYear) filter.academicYear = new mongoose.Types.ObjectId(req.query.academicYear);
   if (req.query.term) filter.term = req.query.term;
 

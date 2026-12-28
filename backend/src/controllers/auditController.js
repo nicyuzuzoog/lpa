@@ -1,10 +1,11 @@
 import AuditLog from '../models/AuditLog.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { parsePagination } from '../utils/sequence.js';
+import { branchFilter, withBranch } from '../utils/branch.js';
 
 export const list = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query, 30);
-  const filter = {};
+  const filter = branchFilter(req);
   if (req.query.module) filter.module = req.query.module;
   if (req.query.user) filter.user = req.query.user;
   if (req.query.action) filter.action = new RegExp(req.query.action, 'i');

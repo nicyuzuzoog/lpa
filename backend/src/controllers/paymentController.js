@@ -12,6 +12,7 @@ import { parsePagination, nextSequence, pad } from '../utils/sequence.js';
 import { recordAudit, diffObjects } from '../services/auditService.js';
 import { notify } from '../services/notificationService.js';
 import { allocatedPaidFor, batchFeeSummaries, feeOverrideFor, getStudentFeeSummary, mealsRequiredFor, paymentStatusFor, refreshUniformEntitlements } from '../services/feeService.js';
+import { branchFilter, withBranch } from '../utils/branch.js';
 
 function normalizeDay(input) {
   const d = input instanceof Date ? input : new Date(input);
@@ -67,7 +68,7 @@ async function nextReceiptNumber(date = new Date()) {
 
 export const listPayments = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query);
-  const filter = {};
+  const filter = branchFilter(req);
 
   if (req.query.receiptNumber) filter.receiptNumber = new RegExp(String(req.query.receiptNumber).trim(), 'i');
   if (req.query.student) filter.student = req.query.student;
@@ -150,7 +151,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     if (!Number.isInteger(it.amount)) throw new ApiError(400, 'Payment amount must be a whole number');
   }
 
-  const student = await Student.findById(studentRef).populate('class', 'name').populate('academicYear', 'name');
+  const student = await Student.findOne(branchFilter(req, { _id: studentRef })).populate('class', 'name').populate('academicYear', 'name');
   if (!student) throw new ApiError(404, 'This student does not exist');
 
   if (req.body.academicYear && String(req.body.academicYear) !== String(student.academicYear._id)) {
@@ -241,7 +242,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     const receipt = i === 0 && req.body.receiptNumber
       ? String(req.body.receiptNumber).toUpperCase().trim()
       : await nextReceiptNumber(payDate);
-    const doc = await Payment.create({
+    const doc = await Payment.create(withBranch(req, {
       receiptNumber: receipt,
       student: student._id,
       academicYear: student.academicYear._id,
@@ -256,7 +257,7 @@ export const createPayment = asyncHandler(async (req, res) => {
       balanceBefore: balanceByType[feeType] ?? 0,
       balanceAfter: (balanceByType[feeType] ?? 0) - amount,
       note: note || '',
-    });
+    }));
     created.push(doc);
   }
 
@@ -275,7 +276,7 @@ export const createPayment = asyncHandler(async (req, res) => {
   }
 
   for (const doc of created) {
-    await recordAudit({
+    await recordAudit(withBranch(req, {
       user: req.user,
       action: 'CREATE_PAYMENT',
       module: 'PAYMENTS',
@@ -288,18 +289,18 @@ export const createPayment = asyncHandler(async (req, res) => {
         paymentMethod: normalizedMethod,
         balanceAfter: doc.balanceAfter,
       },
-    });
+    }));
   }
 
   const total = created.reduce((a, d) => a + d.amount, 0);
   const lineSummary = created.map((d) => `${d.feeType}: ${d.amount.toLocaleString()}`).join(', ');
-  await notify({
+  await notify(withBranch(req, {
     title: created.length > 1 ? 'Payments recorded' : 'Payment recorded',
     message: `${created[0].receiptNumber}: ${total.toLocaleString()} RWF received from ${student.firstName} ${student.lastName} (${lineSummary})`,
     type: 'PAYMENT',
     relatedRecord: { module: 'payments', id: String(created[0]._id) },
     createdBy: req.user._id,
-  });
+  }));
 
   const populated = await Payment.find({ _id: { $in: created.map((d) => d._id) } })
     .populate({ path: 'student', select: 'studentId firstName lastName class' })
@@ -311,7 +312,7 @@ export const createPayment = asyncHandler(async (req, res) => {
 
 export const getPayment = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Payment not found');
-  const doc = await Payment.findById(req.params.id)
+  const doc = await Payment.findOne(branchFilter(req, { _id: req.params.id }))
     .populate({ path: 'student', select: 'studentId firstName lastName class gender motherPhone fatherPhone' })
     .populate('academicYear', 'name')
     .populate('recordedBy', 'fullName username role');
@@ -322,7 +323,7 @@ export const getPayment = asyncHandler(async (req, res) => {
 
 export const getReceipt = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Payment not found');
-  const doc = await Payment.findById(req.params.id)
+  const doc = await Payment.findOne(branchFilter(req, { _id: req.params.id }))
     .populate({ path: 'student', select: 'studentId firstName lastName class gender' })
     .populate('academicYear', 'name')
     .populate('recordedBy', 'fullName username role');
@@ -349,7 +350,7 @@ export const getReceipt = asyncHandler(async (req, res) => {
 
 export const updatePayment = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Payment not found');
-  const doc = await Payment.findById(req.params.id);
+  const doc = await Payment.findOne(branchFilter(req, { _id: req.params.id }));
   if (!doc) throw new ApiError(404, 'Payment not found');
   if (doc.status !== 'ACTIVE') throw new ApiError(400, `This payment has already been ${doc.status.toLowerCase()}`);
   const reason = req.body.reason;
@@ -396,21 +397,21 @@ export const updatePayment = asyncHandler(async (req, res) => {
 
   await doc.save();
 
-  await PaymentReversal.create({
+  await PaymentReversal.create(withBranch(req, {
     payment: doc._id,
     type: 'CORRECTION',
     originalAmount: before.amount,
     correctedAmount: doc.amount,
     reason: String(reason).trim(),
     changedBy: req.user._id,
-  });
+  }));
 
   if (doc.feeType === 'UNIFORM') {
     await UniformEntitlement.deleteMany({ payment: doc._id });
     await refreshUniformEntitlements({ student, academicYear: doc.academicYear, term: doc.term, payment: doc });
   }
 
-  await recordAudit({
+  await recordAudit(withBranch(req, {
     user: req.user,
     action: 'CORRECT_PAYMENT',
     module: 'PAYMENTS',
@@ -419,22 +420,22 @@ export const updatePayment = asyncHandler(async (req, res) => {
     oldValue: Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v.from])),
     newValue: Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v.to])),
     reason: String(reason).trim(),
-  });
+  }));
 
-  await notify({
+  await notify(withBranch(req, {
     title: 'Payment corrected',
     message: `${doc.receiptNumber} was corrected by ${req.user.fullName}. Reason: ${reason}`,
     type: 'PAYMENT',
     relatedRecord: { module: 'payments', id: String(doc._id) },
     createdBy: req.user._id,
-  });
+  }));
 
   res.json({ success: true, item: await doc.populate([{ path: 'student', select: 'studentId firstName lastName' }, { path: 'recordedBy', select: 'fullName username' }]) });
 });
 
 async function settlePayment(req, res, status, type) {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Payment not found');
-  const doc = await Payment.findById(req.params.id);
+  const doc = await Payment.findOne(branchFilter(req, { _id: req.params.id }));
   if (!doc) throw new ApiError(404, 'Payment not found');
   if (doc.status !== 'ACTIVE') throw new ApiError(400, `This payment has already been ${doc.status.toLowerCase()}`);
   const reason = req.body.reason;
@@ -443,13 +444,13 @@ async function settlePayment(req, res, status, type) {
   doc.status = status;
   await doc.save();
 
-  await PaymentReversal.create({
+  await PaymentReversal.create(withBranch(req, {
     payment: doc._id,
     type,
     originalAmount: doc.amount,
     reason: String(reason).trim(),
     changedBy: req.user._id,
-  });
+  }));
 
   const student = await Student.findById(doc.student);
 
@@ -458,7 +459,7 @@ async function settlePayment(req, res, status, type) {
     await refreshUniformEntitlements({ student, academicYear: doc.academicYear, term: doc.term });
   }
 
-  await recordAudit({
+  await recordAudit(withBranch(req, {
     user: req.user,
     action: `${type}_PAYMENT`,
     module: 'PAYMENTS',
@@ -467,15 +468,15 @@ async function settlePayment(req, res, status, type) {
     oldValue: { status: 'ACTIVE', amount: doc.amount },
     newValue: { status },
     reason: String(reason).trim(),
-  });
+  }));
 
-  await notify({
+  await notify(withBranch(req, {
     title: `Payment ${type.toLowerCase()}ed`,
     message: `${doc.receiptNumber} (${doc.amount.toLocaleString()} RWF) was ${type.toLowerCase()}ed by ${req.user.fullName}`,
     type: 'PAYMENT',
     relatedRecord: { module: 'payments', id: String(doc._id) },
     createdBy: req.user._id,
-  });
+  }));
 
   res.json({ success: true, item: doc });
 }
@@ -484,7 +485,7 @@ export const reversePayment = asyncHandler(async (req, res) => settlePayment(req
 export const voidPayment = asyncHandler(async (req, res) => settlePayment(req, res, 'VOID', 'VOID'));
 
 export const studentBalances = asyncHandler(async (req, res) => {
-  const filter = { status: 'ACTIVE' };
+  const filter = branchFilter(req, { status: 'ACTIVE' });
   if (req.query.class) filter.class = req.query.class;
   if (req.query.academicYear) filter.academicYear = req.query.academicYear;
   if (req.query.term) filter.term = req.query.term;

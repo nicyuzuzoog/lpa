@@ -6,6 +6,7 @@ import ApiError from '../utils/ApiError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { parsePagination } from '../utils/sequence.js';
 import { recordAudit } from '../services/auditService.js';
+import { branchFilter, withBranch } from '../utils/branch.js';
 
 export const list = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query, 20);
@@ -65,14 +66,14 @@ export const sendReminder = asyncHandler(async (req, res) => {
     }
   }
 
-  const doc = await Notification.create({
+  const doc = await Notification.create(withBranch(req, {
     title: String(title || '').trim() || 'Reminder',
     message: text,
     type: 'REMINDER',
     relatedRecord,
     audience: recipients.map((u) => u._id),
     createdBy: req.user._id,
-  });
+  }));
 
   await recordAudit({
     user: req.user,

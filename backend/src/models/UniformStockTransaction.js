@@ -4,6 +4,7 @@ export const UNIFORM_STOCK_TYPES = ['RECEIVED', 'ISSUED', 'RETURNED', 'DAMAGED',
 
 const uniformStockTransactionSchema = new mongoose.Schema(
   {
+    branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null, index: true },
     uniformItem: { type: mongoose.Schema.Types.ObjectId, ref: 'UniformItem', required: true },
     type: { type: String, enum: UNIFORM_STOCK_TYPES, required: true },
     quantity: { type: Number, required: true, min: 1 },

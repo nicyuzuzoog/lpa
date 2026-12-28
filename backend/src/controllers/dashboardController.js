@@ -1,5 +1,4 @@
-import mongoose from 'mongoose';
-import Student from '../models/Student.js';
+﻿import Student from '../models/Student.js';
 import Payment from '../models/Payment.js';
 import FeeStructure from '../models/FeeStructure.js';
 import UniformIssuance from '../models/UniformIssuance.js';
@@ -7,20 +6,18 @@ import User from '../models/User.js';
 import Notification from '../models/Notification.js';
 import AuditLog from '../models/AuditLog.js';
 import AcademicYear from '../models/AcademicYear.js';
-import SchoolClass from '../models/SchoolClass.js';
-import Attendance from '../models/Attendance.js';
-import Assessment from '../models/Assessment.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import Setting from '../models/Setting.js';
 import { MEALS_FEE_PER_TERM_DEFAULT, paymentStatusFor } from '../services/feeService.js';
-import { subjectLabel } from '../constants/subjects.js';
+import { branchFilter } from '../utils/branch.js';
 
 const FINANCE_ROLES = ['SUPER_ADMIN', 'ACCOUNTANT', 'BIG_BOSS'];
 
-export async function resolveYearTerm(query) {
+export async function resolveYearTerm(query, req) {
   let year = null;
-  if (query.academicYear) year = await AcademicYear.findById(query.academicYear);
-  if (!year) year = (await AcademicYear.findOne({ isActive: true })) || (await AcademicYear.findOne().sort('-startDate'));
+  const base = branchFilter(req || { branchId: null });
+  if (query.academicYear) year = await AcademicYear.findOne({ ...base, _id: query.academicYear });
+  if (!year) year = (await AcademicYear.findOne({ ...base, isActive: true })) || (await AcademicYear.findOne(base).sort('-startDate'));
   if (!year) return { year: null, term: null };
 
   let term = query.term;
@@ -36,12 +33,8 @@ function startOfTodayUTC() {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
-// ---------------------------------------------------------------------------
-// Financial summary for a class of students.
-// Uses three bulk queries instead of querying the database once per student.
-// ---------------------------------------------------------------------------
-async function studentStatusCounts(year, term) {
-  const studentFilter = { status: 'ACTIVE' };
+async function studentStatusCounts(req, year, term) {
+  const studentFilter = branchFilter(req, { status: 'ACTIVE' });
   if (year) studentFilter.academicYear = year._id;
   if (term) studentFilter.term = term;
 
@@ -52,15 +45,15 @@ async function studentStatusCounts(year, term) {
 
   const yearMatch = year ? { academicYear: year._id } : {};
   const mealFee = Number(await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT)) || MEALS_FEE_PER_TERM_DEFAULT;
+  const bMatch = req.branchId ? { branch: req.branchId } : {};
 
-  // Uniform stays out of the core figures; meals money counts as collected.
   const [feeAgg, payAgg] = await Promise.all([
     FeeStructure.aggregate([
-      { $match: { status: 'ACTIVE', feeType: { $ne: 'UNIFORM' }, ...yearMatch } },
+      { $match: { ...bMatch, status: 'ACTIVE', feeType: { $ne: 'UNIFORM' }, ...yearMatch } },
       { $group: { _id: { c: '$class', y: '$academicYear', t: '$term' }, total: { $sum: '$requiredAmount' } } },
     ]),
     Payment.aggregate([
-      { $match: { status: 'ACTIVE', feeType: { $ne: 'UNIFORM' }, ...yearMatch } },
+      { $match: { ...bMatch, status: 'ACTIVE', feeType: { $ne: 'UNIFORM' }, ...yearMatch } },
       { $group: { _id: { s: '$student', t: '$term' }, total: { $sum: '$amount' } } },
     ]),
   ]);
@@ -92,34 +85,37 @@ async function studentStatusCounts(year, term) {
   return { totalStudents: students.length, paid, partial, unpaid, expected, collected, outstanding };
 }
 
-async function commonStats(user, year, term) {
+async function commonStats(req, user, year, term) {
   const startOfToday = startOfTodayUTC();
+  const b = branchFilter(req);
+  const bPay = branchFilter(req, { status: 'ACTIVE' });
 
   const [todayAgg, allAgg, uniformIssued, unread, recentPayments, recentAudit, users] =
     await Promise.all([
       Payment.aggregate([
-        { $match: { status: 'ACTIVE', paymentDate: { $gte: startOfToday } } },
+        { $match: { ...bPay, paymentDate: { $gte: startOfToday } } },
         { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
       ]),
       year && term
         ? Payment.aggregate([
-            { $match: { status: 'ACTIVE', academicYear: year._id, term } },
+            { $match: { ...bPay, academicYear: year._id, term } },
             { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
           ])
         : Promise.resolve([]),
-      UniformIssuance.countDocuments(year && term ? { academicYear: year._id, term } : {}),
-      Notification.countDocuments({ audience: user._id, readBy: { $ne: user._id } }),
-      Payment.find({ status: 'ACTIVE' })
+      UniformIssuance.countDocuments(branchFilter(req, year && term ? { academicYear: year._id, term } : {})),
+      Notification.countDocuments({ ...b, audience: user._id, readBy: { $ne: user._id } }),
+      Payment.find({ ...bPay })
         .populate({ path: 'student', select: 'studentId firstName lastName' })
         .populate('recordedBy', 'fullName username')
         .sort('-paymentDate')
         .limit(6),
-      AuditLog.find().populate('user', 'fullName username role').sort('-createdAt').limit(6),
-      user.role === 'SUPER_ADMIN' ? User.countDocuments({ status: 'ACTIVE' }) : Promise.resolve(undefined),
+      AuditLog.find(b).populate('user', 'fullName username role').sort('-createdAt').limit(6),
+      user.role === 'SUPER_ADMIN' ? User.countDocuments({ ...b, status: 'ACTIVE' }) : Promise.resolve(undefined),
     ]);
 
+  const feeMatch = branchFilter(req, { status: 'ACTIVE', feeType: { $nin: ['UNIFORM', 'MEALS'] }, ...(year ? { academicYear: year._id } : {}), ...(term ? { term } : {}) });
   const feeCounts = await FeeStructure.aggregate([
-    { $match: { status: 'ACTIVE', feeType: { $nin: ['UNIFORM', 'MEALS'] }, ...(year ? { academicYear: year._id } : {}), ...(term ? { term } : {}) } },
+    { $match: feeMatch },
     { $group: { _id: null, total: { $sum: '$requiredAmount' } } },
   ]);
 
@@ -139,130 +135,22 @@ async function commonStats(user, year, term) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Teacher dashboard: focus on the classes/subjects they are responsible for.
-// ---------------------------------------------------------------------------
-async function teacherStats(user, year, term) {
-  const classIds = new Set();
-  if (user.classTeacherOf) classIds.add(String(user.classTeacherOf));
-  for (const a of user.teachingAssignments || []) if (a.class) classIds.add(String(a.class));
-  const classIdList = [...classIds];
-
-  const homeroomId = user.classTeacherOf ? String(user.classTeacherOf) : null;
-  const today = startOfTodayUTC();
-  const sevenDaysAgo = new Date(today);
-  sevenDaysAgo.setUTCDate(sevenDaysAgo.getUTCDate() - 6);
-
-  const pairs = (user.teachingAssignments || []).map((a) => ({ class: a.class, subject: a.subject }));
-  const assessmentFilter = {
-    ...(year ? { academicYear: year._id } : {}),
-    ...(term ? { term } : {}),
-    ...(pairs.length ? { $or: pairs } : { _id: null }),
-  };
-
-  const [classes, homeroomStudents, attendanceToday, attendanceTrend, assessmentCounts, recentAssessments] =
-    await Promise.all([
-      classIdList.length
-        ? SchoolClass.find({ _id: { $in: classIdList } }).select('name').lean()
-        : Promise.resolve([]),
-      homeroomId ? Student.countDocuments({ class: homeroomId, status: 'ACTIVE' }) : Promise.resolve(0),
-      homeroomId
-        ? Attendance.aggregate([
-            { $match: { class: new mongoose.Types.ObjectId(homeroomId), date: today } },
-            { $group: { _id: '$status', count: { $sum: 1 } } },
-          ])
-        : Promise.resolve([]),
-      homeroomId
-        ? Attendance.aggregate([
-            { $match: { class: new mongoose.Types.ObjectId(homeroomId), date: { $gte: sevenDaysAgo } } },
-            { $group: { _id: { d: '$date', s: '$status' }, count: { $sum: 1 } } },
-          ])
-        : Promise.resolve([]),
-      Assessment.aggregate([{ $match: assessmentFilter }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
-      Assessment.find(assessmentFilter).sort('-createdAt').limit(5).populate('class', 'name').lean(),
-    ]);
-
-  const classNames = new Map(classes.map((c) => [String(c._id), c.name]));
-
-  const attendanceMap = Object.fromEntries(attendanceToday.map((a) => [a._id, a.count]));
-  const present = attendanceMap.PRESENT || 0;
-  const absent = attendanceMap.ABSENT || 0;
-  const late = attendanceMap.LATE || 0;
-  const marked = present + absent + late;
-
-  const trendByDate = new Map();
-  for (const row of attendanceTrend) {
-    const key = new Date(row._id.d).toISOString().slice(0, 10);
-    if (!trendByDate.has(key)) trendByDate.set(key, { date: key, present: 0, absent: 0, late: 0 });
-    if (row._id.s === 'PRESENT') trendByDate.get(key).present += row.count;
-    else if (row._id.s === 'ABSENT') trendByDate.get(key).absent += row.count;
-    else if (row._id.s === 'LATE') trendByDate.get(key).late += row.count;
-  }
-
-  const subjects = [...new Set((user.teachingAssignments || []).map((a) => a.subject))];
-  const statusMap = Object.fromEntries(assessmentCounts.map((c) => [c._id, c.count]));
-
-  return {
-    homeroom: homeroomId ? { id: homeroomId, name: classNames.get(homeroomId) || '' } : null,
-    homeroomStudents,
-    classes: classIdList.map((id) => ({
-      id,
-      name: classNames.get(id) || '',
-      isHomeroom: id === homeroomId,
-      subjects: (user.teachingAssignments || [])
-        .filter((a) => String(a.class) === id)
-        .map((a) => ({ code: a.subject, label: subjectLabel(a.subject) })),
-    })),
-    subjects: subjects.map((code) => ({ code, label: subjectLabel(code) })),
-    todayAttendance: { present, absent, late, marked, total: homeroomStudents, unmarked: Math.max(0, homeroomStudents - marked) },
-    attendanceTrend: [...trendByDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
-    assessments: { total: (statusMap.OPEN || 0) + (statusMap.CLOSED || 0), open: statusMap.OPEN || 0, closed: statusMap.CLOSED || 0 },
-    recentAssessments: recentAssessments.map((a) => ({
-      _id: a._id,
-      title: a.title,
-      subject: a.subject,
-      subjectName: subjectLabel(a.subject),
-      className: a.class?.name || '',
-      maxMarks: a.maxMarks,
-      status: a.status,
-      assessmentDate: a.assessmentDate,
-      marksEntered: a.marks.filter((m) => m.score != null).length,
-    })),
-  };
-}
-
 export const getDashboard = asyncHandler(async (req, res) => {
-  const { year, term } = await resolveYearTerm(req.query);
+  const { year, term } = await resolveYearTerm(req.query, req);
   const role = req.user.role;
-
-  if (role === 'TEACHER') {
-    const [teaching, unread] = await Promise.all([
-      teacherStats(req.user, year, term),
-      Notification.countDocuments({ audience: req.user._id, readBy: { $ne: req.user._id } }),
-    ]);
-    return res.json({
-      success: true,
-      role,
-      academicYear: year ? { id: year._id, name: year.name } : null,
-      term,
-      teaching,
-      unreadNotifications: unread,
-    });
-  }
-
-  const common = await commonStats(req.user, year, term);
+  const common = await commonStats(req, req.user, year, term);
   const payload = { success: true, role, ...common };
 
   if (FINANCE_ROLES.includes(role)) {
-    const finances = await studentStatusCounts(year, term);
+    const finances = await studentStatusCounts(req, year, term);
     payload.finances = finances;
     payload.collectionRate = finances.expected > 0 ? Math.round((finances.collected / finances.expected) * 100) : 0;
   }
 
   if (role === 'SUPER_ADMIN') {
     const [studentsAll, notifications] = await Promise.all([
-      Student.countDocuments(),
-      Notification.find().sort('-createdAt').limit(6),
+      Student.countDocuments(branchFilter(req)),
+      Notification.find(branchFilter(req)).sort('-createdAt').limit(6),
     ]);
     payload.totalStudentsAll = studentsAll;
     payload.recentNotifications = notifications;

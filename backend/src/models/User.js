@@ -1,29 +1,17 @@
-import mongoose from 'mongoose';
+﻿import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
-import { SUBJECT_CODES } from '../constants/subjects.js';
 
-export const ROLES = ['SUPER_ADMIN', 'ACCOUNTANT', 'BIG_BOSS', 'TEACHER'];
-
-const teachingAssignmentSchema = new mongoose.Schema(
-  {
-    class: { type: mongoose.Schema.Types.ObjectId, ref: 'SchoolClass', required: true },
-    subject: { type: String, enum: SUBJECT_CODES, required: true },
-  },
-  { _id: false }
-);
+export const ROLES = ['SUPER_ADMIN', 'ACCOUNTANT', 'BIG_BOSS'];
 
 const userSchema = new mongoose.Schema(
   {
+    branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null, index: true },
     fullName: { type: String, required: [true, 'Full name is required'], trim: true },
     username: { type: String, required: true, unique: true, lowercase: true, trim: true },
     email: { type: String, lowercase: true, trim: true, default: null },
     password: { type: String, required: true, minlength: 6, select: false },
     role: { type: String, enum: ROLES, required: true, default: 'ACCOUNTANT' },
     status: { type: String, enum: ['ACTIVE', 'DISABLED'], default: 'ACTIVE' },
-    // A teacher is the "class reader" (homeroom / class teacher) of exactly one class.
-    classTeacherOf: { type: mongoose.Schema.Types.ObjectId, ref: 'SchoolClass', default: undefined },
-    // A teacher may teach many classes and many subjects.
-    teachingAssignments: { type: [teachingAssignmentSchema], default: [] },
     lastLoginAt: { type: Date, default: null },
   },
   { timestamps: true }
@@ -47,11 +35,7 @@ userSchema.methods.toSafeJSON = function () {
     email: this.email,
     role: this.role,
     status: this.status,
-    classTeacherOf: this.classTeacherOf || null,
-    teachingAssignments: (this.teachingAssignments || []).map((a) => ({
-      class: a.class,
-      subject: a.subject,
-    })),
+    branch: this.branch || null,
     lastLoginAt: this.lastLoginAt,
     createdAt: this.createdAt,
   };

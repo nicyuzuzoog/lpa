@@ -7,9 +7,10 @@ import asyncHandler from '../utils/asyncHandler.js';
 import ApiError from '../utils/ApiError.js';
 import { batchFeeSummaries, getStudentFeeSummary } from '../services/feeService.js';
 import { resolveYearTerm } from './dashboardController.js';
+import { branchFilter, withBranch } from '../utils/branch.js';
 
 function dateRangeFilter(req) {
-  const filter = {};
+  const filter = branchFilter(req);
   if (req.query.dateFrom || req.query.dateTo) {
     filter.paymentDate = {};
     if (req.query.dateFrom) filter.paymentDate.$gte = new Date(req.query.dateFrom);

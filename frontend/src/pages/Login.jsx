@@ -7,7 +7,7 @@ import { Button, Input, PasswordInput } from '../components/Fields.jsx';
 const HIGHLIGHTS = [
   { icon: 'bi-cash-coin', title: 'Fees & Receipts', text: 'Track payments, balances and print receipts instantly.' },
   { icon: 'bi-people', title: 'Students & Classes', text: 'Manage enrolment, classes and academic years.' },
-  { icon: 'bi-clipboard-check', title: 'Teaching & Reports', text: 'Attendance, assessments and performance reports.' },
+  { icon: 'bi-clipboard-check', title: 'Reports', text: 'Clear financial and operational reports.' },
   { icon: 'bi-shield-check', title: 'Secure & Audited', text: 'Role-based access with a full audit trail.' },
 ];
 

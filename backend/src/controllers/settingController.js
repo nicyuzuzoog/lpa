@@ -2,6 +2,7 @@ import Setting from '../models/Setting.js';
 import ApiError from '../utils/ApiError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { recordAudit } from '../services/auditService.js';
+import { branchFilter, withBranch } from '../utils/branch.js';
 
 const ALLOWED_KEYS = [
   'school_name',

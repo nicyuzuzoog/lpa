@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 
 const uniformIssuanceSchema = new mongoose.Schema(
   {
+    branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null, index: true },
     student: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
     academicYear: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicYear', required: true },
     term: { type: String, required: true },

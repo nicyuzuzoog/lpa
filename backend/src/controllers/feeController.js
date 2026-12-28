@@ -4,9 +4,10 @@ import SchoolClass from '../models/SchoolClass.js';
 import ApiError from '../utils/ApiError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { recordAudit, diffObjects } from '../services/auditService.js';
+import { branchFilter, withBranch } from '../utils/branch.js';
 
 export const listStructures = asyncHandler(async (req, res) => {
-  const filter = {};
+  const filter = branchFilter(req);
   if (req.query.academicYear) filter.academicYear = req.query.academicYear;
   if (req.query.term) filter.term = req.query.term;
   if (req.query.class) filter.class = req.query.class;
@@ -31,13 +32,13 @@ export const createStructure = asyncHandler(async (req, res) => {
   const dup = await FeeStructure.findOne({ academicYear, term, class: classId, feeType });
   if (dup) throw new ApiError(409, 'A fee structure already exists for this class, term and fee type');
 
-  const doc = await FeeStructure.create({ academicYear, term, class: classId, feeType, requiredAmount, status });
+  const doc = await FeeStructure.create(withBranch(req, { academicYear, term, class: classId, feeType, requiredAmount, status }));
   await recordAudit({ user: req.user, action: 'CREATE', module: 'FEES', recordId: doc._id, recordLabel: feeType, newValue: doc.toObject() });
   res.status(201).json({ success: true, item: await doc.populate([{ path: 'class', select: 'name' }, { path: 'academicYear', select: 'name' }]) });
 });
 
 export const updateStructure = asyncHandler(async (req, res) => {
-  const doc = await FeeStructure.findById(req.params.id);
+  const doc = await FeeStructure.findOne(branchFilter(req, { _id: req.params.id }));
   if (!doc) throw new ApiError(404, 'Fee structure not found');
   const before = doc.toObject();
 
@@ -65,7 +66,7 @@ export const updateStructure = asyncHandler(async (req, res) => {
 });
 
 export const archiveStructure = asyncHandler(async (req, res) => {
-  const doc = await FeeStructure.findById(req.params.id);
+  const doc = await FeeStructure.findOne(branchFilter(req, { _id: req.params.id }));
   if (!doc) throw new ApiError(404, 'Fee structure not found');
   doc.status = 'INACTIVE';
   await doc.save();
@@ -74,7 +75,7 @@ export const archiveStructure = asyncHandler(async (req, res) => {
 });
 
 export const listItems = asyncHandler(async (req, res) => {
-  const filter = {};
+  const filter = branchFilter(req);
   if (req.query.category) filter.category = req.query.category;
   if (req.query.status) filter.status = req.query.status;
   const items = await FeeItem.find(filter).populate('classes', 'name').sort({ category: 1, order: 1, createdAt: 1 });
@@ -87,13 +88,13 @@ export const createItem = asyncHandler(async (req, res) => {
   if (!['MATERIAL', 'UNIFORM'].includes(category)) throw new ApiError(400, 'Invalid category');
   if (Number(price) < 0) throw new ApiError(400, 'Price cannot be negative');
 
-  const doc = await FeeItem.create({ category, name, price, classes: classes || [], status, order: order || 0 });
+  const doc = await FeeItem.create(withBranch(req, { category, name, price, classes: classes || [], status, order: order || 0 }));
   await recordAudit({ user: req.user, action: 'CREATE', module: 'FEE_ITEMS', recordId: doc._id, recordLabel: doc.name, newValue: doc.toObject() });
   res.status(201).json({ success: true, item: await doc.populate('classes', 'name') });
 });
 
 export const updateItem = asyncHandler(async (req, res) => {
-  const doc = await FeeItem.findById(req.params.id);
+  const doc = await FeeItem.findOne(branchFilter(req, { _id: req.params.id }));
   if (!doc) throw new ApiError(404, 'Fee item not found');
   const before = doc.toObject();
 
@@ -123,7 +124,7 @@ export const updateItem = asyncHandler(async (req, res) => {
 });
 
 export const archiveItem = asyncHandler(async (req, res) => {
-  const doc = await FeeItem.findById(req.params.id);
+  const doc = await FeeItem.findOne(branchFilter(req, { _id: req.params.id }));
   if (!doc) throw new ApiError(404, 'Fee item not found');
   doc.status = 'INACTIVE';
   await doc.save();

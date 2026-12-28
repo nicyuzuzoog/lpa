@@ -7,6 +7,7 @@ import { parsePagination, nextSequence, pad } from '../utils/sequence.js';
 import { recordAudit, diffObjects } from '../services/auditService.js';
 import { notify } from '../services/notificationService.js';
 import { batchFeeSummaries, getStudentFeeSummary, paymentStatusFor } from '../services/feeService.js';
+import { branchFilter, withBranch } from '../utils/branch.js';
 
 // Accepts the per-student fee overrides (discounts) sent by the client:
 // { MATERIALS: 20000, SCHOOL_FEES: null, ... }. Values are null (standard
@@ -35,7 +36,7 @@ function sanitizeFeeOverrides(input) {
 
 export const listStudents = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query);
-  const filter = {};
+  const filter = branchFilter(req);
 
   if (req.query.search) {
     const rx = new RegExp(String(req.query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
@@ -67,13 +68,13 @@ export const getStudent = asyncHandler(async (req, res) => {
   // A non-ObjectId :id (e.g. an old client build calling /students/meals before
   // that route existed) must 404 cleanly instead of a Mongoose CastError.
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Student not found');
-  const student = await Student.findById(req.params.id)
+  const student = await Student.findOne(branchFilter(req, { _id: req.params.id }))
     .populate('class', 'name level')
     .populate('academicYear', 'name');
   if (!student) throw new ApiError(404, 'Student not found');
 
   const feeSummary = await getStudentFeeSummary(student);
-  const payments = await Payment.find({ student: student._id }).sort('-paymentDate').populate('recordedBy', 'fullName username');
+  const payments = await Payment.find(branchFilter(req, { student: student._id })).sort('-paymentDate').populate('recordedBy', 'fullName username');
 
   res.json({ success: true, item: student, feeSummary, payments });
 });
@@ -96,7 +97,7 @@ export const createStudent = asyncHandler(async (req, res) => {
     id = `STU-${year}-${pad(await nextSequence('student'), 4)}`;
   }
 
-  const doc = await Student.create({
+  const doc = await Student.create(withBranch(req, {
     studentId: id,
     firstName,
     lastName,
@@ -112,23 +113,23 @@ export const createStudent = asyncHandler(async (req, res) => {
     fatherPhone: fatherPhone || '',
     photo: photo || '',
     notes: notes || '',
-  });
+  }));
 
-  await recordAudit({
+  await recordAudit(withBranch(req, {
     user: req.user,
     action: 'CREATE',
     module: 'STUDENTS',
     recordId: doc._id,
     recordLabel: `${doc.studentId} - ${doc.firstName} ${doc.lastName}`,
     newValue: doc.toObject(),
-  });
-  await notify({
+  }));
+  await notify(withBranch(req, {
     title: 'Student added',
     message: `${doc.firstName} ${doc.lastName} (${doc.studentId}) was enrolled`,
     type: 'STUDENT',
     relatedRecord: { module: 'students', id: String(doc._id) },
     createdBy: req.user._id,
-  });
+  }));
 
   const populated = await doc.populate([
     { path: 'class', select: 'name level' },
@@ -141,7 +142,7 @@ export const createStudent = asyncHandler(async (req, res) => {
 // Each eater owes the feeding charge (default 40,000 RWF/term); any money the
 // family pays is allocated to meals first, the rest goes to supplies/tuition.
 export const listMealStudents = asyncHandler(async (req, res) => {
-  const filter = { eatsAtSchool: true, status: 'ACTIVE' };
+  const filter = branchFilter(req, { eatsAtSchool: true, status: 'ACTIVE' });
   if (req.query.class) {
     if (!mongoose.Types.ObjectId.isValid(req.query.class)) throw new ApiError(400, 'Invalid class filter');
     filter.class = req.query.class;
@@ -198,7 +199,7 @@ export const listMealStudents = asyncHandler(async (req, res) => {
 
 export const updateStudent = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Student not found');
-  const doc = await Student.findById(req.params.id);
+  const doc = await Student.findOne(branchFilter(req, { _id: req.params.id }));
   if (!doc) throw new ApiError(404, 'Student not found');
   const before = doc.toObject();
 
@@ -225,7 +226,7 @@ export const updateStudent = asyncHandler(async (req, res) => {
   await doc.save();
   const changes = diffObjects(before, doc.toObject(), allowed);
 
-  await recordAudit({
+  await recordAudit(withBranch(req, {
     user: req.user,
     action: 'UPDATE',
     module: 'STUDENTS',
@@ -234,16 +235,16 @@ export const updateStudent = asyncHandler(async (req, res) => {
     oldValue: changes ? Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v.from])) : null,
     newValue: changes,
     reason: req.body.reason || '',
-  });
+  }));
 
   if (changes) {
-    await notify({
+    await notify(withBranch(req, {
       title: 'Student updated',
       message: `${doc.firstName} ${doc.lastName} record was updated`,
       type: 'STUDENT',
       relatedRecord: { module: 'students', id: String(doc._id) },
       createdBy: req.user._id,
-    });
+    }));
   }
 
   const populated = await doc.populate([

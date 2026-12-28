@@ -6,7 +6,7 @@ import { roleLabel } from '../utils/format.js';
 import { Button, Field, Input, Select, Textarea } from './Fields.jsx';
 import { Modal } from './Modal.jsx';
 
-const ROLES = ['SUPER_ADMIN', 'ACCOUNTANT', 'BIG_BOSS', 'TEACHER'];
+const ROLES = ['SUPER_ADMIN', 'ACCOUNTANT', 'BIG_BOSS'];
 
 // Compose a manual reminder (NOTIFICATIONS module). With no role ticked the
 // reminder goes to every active user; a student can optionally be attached so

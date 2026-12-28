@@ -80,6 +80,5 @@ export function roleLabel(r) {
     SUPER_ADMIN: 'Super Admin',
     ACCOUNTANT: 'Accountant',
     BIG_BOSS: 'Big Boss',
-    TEACHER: 'Teacher',
   }[r] || r;
 }

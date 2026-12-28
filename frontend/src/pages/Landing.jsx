@@ -7,7 +7,7 @@ const BENEFITS = [
   { icon: 'bi-bar-chart-line', title: 'Reports & Exports', text: 'Financial and uniform reports exported to PDF or Excel.' },
   { icon: 'bi-shield-lock', title: 'Security & Audit', text: 'Role-based access, hashed passwords and an immutable audit trail.' },
   { icon: 'bi-bell', title: 'Notifications', text: 'In-app alerts for payments and user activity.' },
-  { icon: 'bi-mortarboard', title: 'Teaching & Records', text: 'Attendance, assessments and student records kept in one place.' },
+  { icon: 'bi-mortarboard', title: 'Student Records', text: 'Student information and academic records kept in one place.' },
 ];
 
 export default function Landing() {
@@ -94,7 +94,7 @@ export default function Landing() {
               From the classroom to the bursar’s desk
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-gray-500 dark:text-gray-400">
-              Every fee, receipt and record is tracked end to end — so teachers, accountants and administrators
+              Every fee, receipt and record is tracked end to end - so accountants and administrators
               always see the same, up-to-date picture.
             </p>
             <ul className="mt-6 space-y-3">

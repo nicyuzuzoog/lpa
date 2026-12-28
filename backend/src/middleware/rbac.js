@@ -1,7 +1,7 @@
-import ApiError from '../utils/ApiError.js';
+﻿import ApiError from '../utils/ApiError.js';
 
 const ALL = ['SUPER_ADMIN', 'ACCOUNTANT', 'BIG_BOSS'];
-const STAFF = [...ALL, 'TEACHER'];
+const STAFF = [...ALL];
 
 export const PERMISSIONS = {
   'dashboard:read': STAFF,
@@ -10,17 +10,10 @@ export const PERMISSIONS = {
   'students:update': ['SUPER_ADMIN', 'ACCOUNTANT'],
   'students:archive': ['SUPER_ADMIN', 'ACCOUNTANT'],
 
-  'classes:read': STAFF,
+  'classes:read': ALL,
   'classes:manage': ['SUPER_ADMIN'],
-  'academicYears:read': STAFF,
+  'academicYears:read': ALL,
   'academicYears:manage': ['SUPER_ADMIN'],
-
-  'attendance:read': STAFF,
-  'attendance:mark': ['SUPER_ADMIN', 'TEACHER'],
-  'assessments:read': STAFF,
-  'assessments:manage': ['SUPER_ADMIN', 'TEACHER'],
-  'teaching:read': STAFF,
-  'teachers:manage': ['SUPER_ADMIN'],
 
   'fees:read': ALL,
   'fees:manageStructures': ['SUPER_ADMIN'],
@@ -39,19 +32,13 @@ export const PERMISSIONS = {
   'reports:read': ALL,
   'export': ALL,
 
-  'notifications:read': STAFF,
-  // Sending reminders is limited to the Super Admin and the Accountant.
+  'notifications:read': ALL,
   'notifications:send': ['SUPER_ADMIN', 'ACCOUNTANT'],
   'audit:read': ALL,
 
-  // The Accountant may look up who works in the system and add new accounts,
-  // but only the Super Admin can edit, disable or delete them.
   'users:read': ['SUPER_ADMIN', 'ACCOUNTANT'],
   'users:create': ['SUPER_ADMIN', 'ACCOUNTANT'],
   'users:manage': ['SUPER_ADMIN'],
-  // Removing an account is reserved for the Super Admin (the accountant can
-  // never remove anyone). The API still blocks deleting your own account or
-  // the last active Super Admin.
   'users:delete': ['SUPER_ADMIN'],
   'settings:read': ALL,
   'settings:manage': ['SUPER_ADMIN'],

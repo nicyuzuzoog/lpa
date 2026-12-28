@@ -44,9 +44,15 @@
   color-scheme: dark;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
+  margin: 0;
   @apply text-gray-900 antialiased dark:text-gray-100;
   font-family: var(--font-sans);
+  line-height: 1.6;
   background-color: #f7f4ec;
   background-image:
     radial-gradient(1200px 620px at 100% -12%, rgba(220, 179, 82, 0.12), transparent 62%),
@@ -97,10 +103,19 @@ h3 {
   border: 1px solid rgba(201, 154, 51, 0.32);
   background-image: linear-gradient(180deg, #ffffff 0%, #faf8f2 100%);
   box-shadow: var(--shadow-lux);
+  transition: transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
+}
+.lux-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(201, 154, 51, 0.55);
+  box-shadow: var(--shadow-lux-lg);
 }
 .dark .lux-card {
   border-color: rgba(220, 179, 82, 0.2);
   background-image: linear-gradient(180deg, #0f241d 0%, #081a14 100%);
+}
+.dark .lux-card:hover {
+  border-color: rgba(220, 179, 82, 0.38);
 }
 
 /* Gold top hairline used on premium surfaces */
@@ -151,6 +166,32 @@ h3 {
 /* Softer, adaptive selection color */
 ::selection {
   background: rgb(220 179 82 / 0.3);
+}
+
+/* Accessible focus */
+:where(a, button, input, select, textarea, [role='button']):focus-visible {
+  outline: 3px solid rgba(49, 214, 197, 0.55);
+  outline-offset: 3px;
+}
+
+/* Gentle interactive lift for buttons/links */
+button,
+a,
+[role='button'] {
+  transition: transform 180ms ease, filter 180ms ease, box-shadow 180ms ease, background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+button:hover:not(:disabled),
+[role='button']:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+button:active:not(:disabled),
+[role='button']:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Reusable entrance animation (matches requested fade-in) */
+.fade-in {
+  animation: lpa-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Number inputs: drop spinners for a cleaner look */
@@ -307,6 +348,13 @@ input[type='number'] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
   .animate-fade-up,
   .animate-fade-in,
   .animate-scale-in,

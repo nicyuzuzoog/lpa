@@ -4,6 +4,7 @@ export const UNIFORM_GENDERS = ['BOYS', 'GIRLS', 'UNISEX'];
 
 const uniformItemSchema = new mongoose.Schema(
   {
+    branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null, index: true },
     name: { type: String, required: true, trim: true },
     gender: { type: String, enum: UNIFORM_GENDERS, default: 'UNISEX' },
     size: { type: String, default: 'FREE' },

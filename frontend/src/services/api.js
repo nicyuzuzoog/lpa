@@ -9,6 +9,8 @@ const api = axios.create({
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('sms_token');
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  const branchId = localStorage.getItem('sms_branch');
+  if (branchId) config.headers['X-Branch-Id'] = branchId;
   return config;
 });
 
@@ -19,6 +21,7 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !error.config?.url?.includes('/auth/login')) {
       localStorage.removeItem('sms_token');
       localStorage.removeItem('sms_user');
+      localStorage.removeItem('sms_branch');
       if (!window.location.pathname.startsWith('/login')) {
         window.location.href = '/login';
       }

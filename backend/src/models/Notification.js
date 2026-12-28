@@ -13,6 +13,7 @@ export const NOTIFICATION_TYPES = [
 
 const notificationSchema = new mongoose.Schema(
   {
+    branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null, index: true },
     title: { type: String, required: true },
     message: { type: String, required: true },
     type: { type: String, enum: NOTIFICATION_TYPES, default: 'SYSTEM' },

@@ -21,7 +21,7 @@ import notificationRoutes from './routes/notifications.js';
 import auditRoutes from './routes/auditLogs.js';
 import settingRoutes from './routes/settings.js';
 import dashboardRoutes from './routes/dashboard.js';
-import teachingRoutes from './routes/teaching.js';
+import branchRoutes from './routes/branches.js';
 
 const app = express();
 
@@ -48,7 +48,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Branch-Id'],
     optionsSuccessStatus: 204,
   })
 );
@@ -97,7 +97,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/audit-logs', auditRoutes);
 app.use('/api/settings', settingRoutes);
 app.use('/api/dashboard', dashboardRoutes);
-app.use('/api/teaching', teachingRoutes);
+app.use('/api/branches', branchRoutes);
 
 // Error handlers must come after the routes.
 app.use(notFound);

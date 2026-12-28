@@ -12,7 +12,8 @@ const termSchema = new mongoose.Schema(
 
 const academicYearSchema = new mongoose.Schema(
   {
-    name: { type: String, required: true, unique: true, trim: true },
+    branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null, index: true },
+    name: { type: String, required: true, trim: true },
     startDate: Date,
     endDate: Date,
     isActive: { type: Boolean, default: false },
@@ -20,5 +21,7 @@ const academicYearSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+academicYearSchema.index({ branch: 1, name: 1 }, { unique: true });
 
 export default mongoose.model('AcademicYear', academicYearSchema);

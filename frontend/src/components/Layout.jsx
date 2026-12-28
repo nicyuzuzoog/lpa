@@ -19,14 +19,7 @@ const NAV = [
       { to: '/app/fees', label: 'Fees & Materials', icon: 'bi-gem', perm: 'fees:read' },
     ],
   },
-  {
-    section: 'Teaching',
-    items: [
-      { to: '/app/attendance', label: 'Attendance', icon: 'bi-calendar2-check', perm: 'attendance:read' },
-      { to: '/app/assessments', label: 'Assessments', icon: 'bi-clipboard-check', perm: 'assessments:read' },
-      { to: '/app/assessments/report', label: 'Performance Report', icon: 'bi-graph-up-arrow', perm: 'assessments:read' },
-    ],
-  },
+
   {
     section: 'Finance',
     items: [
@@ -63,6 +56,8 @@ function currentPageLabel(pathname) {
   return '';
 }
 
+const GLOBAL_BRANCH_ROLES = ['SUPER_ADMIN', 'BIG_BOSS'];
+
 export default function Layout() {
   const { user, logout, can } = useAuth();
   const { resolved, toggle } = useTheme();
@@ -73,6 +68,8 @@ export default function Layout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [schoolName, setSchoolName] = useState('School Management System');
   const [schoolLogo, setSchoolLogo] = useState('');
+  const [branches, setBranches] = useState([]);
+  const [activeBranch, setActiveBranch] = useState(localStorage.getItem('sms_branch') || '');
 
   useEffect(() => {
     setMobileOpen(false);
@@ -110,6 +107,28 @@ export default function Layout() {
       clearInterval(t);
     };
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!GLOBAL_BRANCH_ROLES.includes(user?.role)) return;
+    let alive = true;
+    (async () => {
+      try {
+        const d = await get('/branches');
+        if (!alive) return;
+        const items = d.items || [];
+        setBranches(items);
+        const stored = localStorage.getItem('sms_branch');
+        const valid = items.find((b) => b._id === stored);
+        const fallback = items.find((b) => b.isMain)?._id || items[0]?._id || '';
+        const next = valid ? stored : fallback;
+        if (next && next !== stored) localStorage.setItem('sms_branch', next);
+        if (next !== activeBranch) setActiveBranch(next);
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => { alive = false; };
+  }, [user?.role]);
 
   const handleLogout = () => {
     logout();
@@ -238,6 +257,23 @@ export default function Layout() {
           </div>
 
           <div className="flex items-center gap-0.5 sm:gap-1.5">
+            {GLOBAL_BRANCH_ROLES.includes(user?.role) && branches.length > 0 && (
+              <select
+                value={activeBranch}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setActiveBranch(v);
+                  localStorage.setItem('sms_branch', v);
+                  window.location.reload();
+                }}
+                className="mr-1 max-w-[140px] rounded-lg border border-gold-100 bg-white px-2 py-1.5 text-xs font-medium text-ink-800 dark:border-ink-700 dark:bg-ink-900 dark:text-cream-100"
+                title="Active branch"
+              >
+                {branches.map((b) => (
+                  <option key={b._id} value={b._id}>{b.name}{b.isMain ? ' (Main)' : ''}</option>
+                ))}
+              </select>
+            )}
             <button
               onClick={toggle}
               title={resolved === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}

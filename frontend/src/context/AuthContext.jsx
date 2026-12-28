@@ -28,6 +28,7 @@ export function AuthProvider({ children }) {
     } catch {
       localStorage.removeItem('sms_token');
       localStorage.removeItem('sms_user');
+      localStorage.removeItem('sms_branch');
       setUser(null);
       setPermissions([]);
     } finally {
@@ -52,6 +53,7 @@ export function AuthProvider({ children }) {
   const logout = () => {
     localStorage.removeItem('sms_token');
     localStorage.removeItem('sms_user');
+    localStorage.removeItem('sms_branch');
     setUser(null);
     setPermissions([]);
   };
