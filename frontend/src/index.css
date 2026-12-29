@@ -5,39 +5,41 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ------------------------------------------------------------------ */
-/* Design tokens — "Light Peace Academy" luxury theme                 */
-/* Deep emerald + champagne gold + warm cream                         */
+/* Design tokens — airy sky theme                                      */
+/* Clear sky blue + cloud white + deep blue                            */
 /* ------------------------------------------------------------------ */
 @theme {
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-display: 'Playfair Display', 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
 
-  --color-cream-50: #faf8f2;
-  --color-cream-100: #f4f0e6;
-  --color-cream-200: #e9e2d2;
+  --color-cream-50: #f4faff;
+  --color-cream-100: #e8f4ff;
+  --color-cream-200: #d7ebfb;
 
-  --color-ink-700: #17332b;
-  --color-ink-800: #0f241d;
-  --color-ink-900: #081a14;
-  --color-ink-950: #04100c;
+  --color-ink-700: #17456b;
+  --color-ink-800: #103653;
+  --color-ink-900: #0a2740;
+  --color-ink-950: #061a2d;
 
-  --color-gold-50: #fdfaf1;
-  --color-gold-100: #f9f0d7;
-  --color-gold-200: #f1e0ac;
-  --color-gold-300: #e7cb79;
-  --color-gold-400: #dcb352;
-  --color-gold-500: #c99a33;
-  --color-gold-600: #a97c24;
-  --color-gold-700: #855e1d;
-  --color-gold-800: #5f4316;
-  --color-gold-900: #3e2c0f;
+  --color-gold-50: #f0f9ff;
+  --color-gold-100: #dff2ff;
+  --color-gold-200: #bee5ff;
+  --color-gold-300: #91d3ff;
+  --color-gold-400: #5eb9f2;
+  --color-gold-500: #3299d8;
+  --color-gold-600: #217db8;
+  --color-gold-700: #1c6392;
+  --color-gold-800: #1c5175;
+  --color-gold-900: #1b4360;
 
-  --shadow-lux: 0 20px 45px -26px rgba(8, 26, 20, 0.5);
-  --shadow-lux-lg: 0 30px 70px -32px rgba(8, 26, 20, 0.55);
+  --shadow-lux: 0 20px 45px -26px rgba(10, 39, 64, 0.28);
+  --shadow-lux-lg: 0 30px 70px -32px rgba(10, 39, 64, 0.36);
 }
 
 :root {
   color-scheme: light;
+  --sky-pointer-x: -100px;
+  --sky-pointer-y: -100px;
 }
 
 .dark {
@@ -53,18 +55,18 @@ body {
   @apply text-gray-900 antialiased dark:text-gray-100;
   font-family: var(--font-sans);
   line-height: 1.6;
-  background-color: #f7f4ec;
+  background-color: #f4faff;
   background-image:
-    radial-gradient(1200px 620px at 100% -12%, rgba(220, 179, 82, 0.12), transparent 62%),
-    radial-gradient(1000px 560px at -12% 0%, rgba(10, 50, 38, 0.09), transparent 58%);
+    radial-gradient(1200px 620px at 100% -12%, rgba(94, 185, 242, 0.16), transparent 62%),
+    radial-gradient(1000px 560px at -12% 0%, rgba(49, 143, 200, 0.1), transparent 58%);
   background-attachment: fixed;
 }
 
 .dark body {
-  background-color: #04100c;
+  background-color: #061a2d;
   background-image:
-    radial-gradient(1200px 620px at 100% -12%, rgba(220, 179, 82, 0.1), transparent 62%),
-    radial-gradient(1000px 560px at -12% 0%, rgba(18, 80, 60, 0.22), transparent 58%);
+    radial-gradient(1200px 620px at 100% -12%, rgba(94, 185, 242, 0.12), transparent 62%),
+    radial-gradient(1000px 560px at -12% 0%, rgba(49, 143, 200, 0.2), transparent 58%);
 }
 
 /* Serif display headings */
@@ -78,7 +80,7 @@ h3 {
 /* Luxury helpers                                                     */
 /* ------------------------------------------------------------------ */
 .lux-gold {
-  background-image: linear-gradient(100deg, #f7ebc4 0%, #dcb352 34%, #a97c24 62%, #f2e2ac 100%);
+  background-image: linear-gradient(100deg, #dff2ff 0%, #5eb9f2 34%, #217db8 62%, #bee5ff 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -86,36 +88,36 @@ h3 {
 
 .lux-eyebrow {
   @apply text-[11px] font-semibold uppercase tracking-[0.18em];
-  color: #a97c24;
+  color: #217db8;
 }
 .dark .lux-eyebrow {
-  color: #dcb352;
+  color: #91d3ff;
 }
 
 /* Hairline gold rule */
 .lux-rule {
   height: 1px;
-  background-image: linear-gradient(90deg, transparent, rgba(201, 154, 51, 0.75), transparent);
+  background-image: linear-gradient(90deg, transparent, rgba(50, 153, 216, 0.65), transparent);
 }
 
 /* Card surface with a fine gold edge */
 .lux-card {
-  border: 1px solid rgba(201, 154, 51, 0.32);
-  background-image: linear-gradient(180deg, #ffffff 0%, #faf8f2 100%);
+  border: 1px solid rgba(50, 153, 216, 0.24);
+  background-image: linear-gradient(180deg, #ffffff 0%, #f4faff 100%);
   box-shadow: var(--shadow-lux);
   transition: transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
 }
 .lux-card:hover {
   transform: translateY(-4px);
-  border-color: rgba(201, 154, 51, 0.55);
+  border-color: rgba(50, 153, 216, 0.5);
   box-shadow: var(--shadow-lux-lg);
 }
 .dark .lux-card {
-  border-color: rgba(220, 179, 82, 0.2);
-  background-image: linear-gradient(180deg, #0f241d 0%, #081a14 100%);
+  border-color: rgba(94, 185, 242, 0.24);
+  background-image: linear-gradient(180deg, #103653 0%, #0a2740 100%);
 }
 .dark .lux-card:hover {
-  border-color: rgba(220, 179, 82, 0.38);
+  border-color: rgba(94, 185, 242, 0.45);
 }
 
 /* Gold top hairline used on premium surfaces */
@@ -129,22 +131,22 @@ h3 {
   height: 2px;
   border-top-left-radius: inherit;
   border-top-right-radius: inherit;
-  background-image: linear-gradient(90deg, transparent, rgba(220, 179, 82, 0.85), transparent);
+  background-image: linear-gradient(90deg, transparent, rgba(94, 185, 242, 0.8), transparent);
 }
 
 /* Photo-backed overlay for hero imagery — light enough that the photo reads,
    dark enough at the edges for legible white text. */
 .lux-photo-overlay {
   background-image:
-    linear-gradient(180deg, rgba(4, 16, 12, 0.42) 0%, rgba(4, 16, 12, 0.56) 58%, rgba(4, 16, 12, 0.86) 100%),
-    linear-gradient(90deg, rgba(4, 16, 12, 0.72) 0%, rgba(4, 16, 12, 0.18) 62%, rgba(4, 16, 12, 0.46) 100%);
+    linear-gradient(180deg, rgba(6, 26, 45, 0.38) 0%, rgba(6, 26, 45, 0.54) 58%, rgba(6, 26, 45, 0.84) 100%),
+    linear-gradient(90deg, rgba(6, 26, 45, 0.68) 0%, rgba(6, 26, 45, 0.16) 62%, rgba(6, 26, 45, 0.44) 100%);
 }
 
 /* Lighter variant where a single image fills a narrow column (e.g. login panel). */
 .lux-photo-overlay-soft {
   background-image:
-    linear-gradient(180deg, rgba(4, 16, 12, 0.34) 0%, rgba(4, 16, 12, 0.5) 62%, rgba(4, 16, 12, 0.8) 100%),
-    linear-gradient(90deg, rgba(4, 16, 12, 0.62) 0%, rgba(4, 16, 12, 0.12) 70%, rgba(4, 16, 12, 0.34) 100%);
+    linear-gradient(180deg, rgba(6, 26, 45, 0.3) 0%, rgba(6, 26, 45, 0.48) 62%, rgba(6, 26, 45, 0.78) 100%),
+    linear-gradient(90deg, rgba(6, 26, 45, 0.58) 0%, rgba(6, 26, 45, 0.1) 70%, rgba(6, 26, 45, 0.3) 100%);
 }
 
 /* Thin scrollbars for tables and sidebar */
@@ -153,24 +155,68 @@ h3 {
   height: 6px;
 }
 .scroll-thin::-webkit-scrollbar-thumb {
-  background: #d8cdb0;
+  background: #9dc9e7;
   border-radius: 9999px;
 }
 .dark .scroll-thin::-webkit-scrollbar-thumb {
-  background: #3f5b4f;
+  background: #356587;
 }
 .scroll-thin::-webkit-scrollbar-track {
   background: transparent;
 }
 
+/* A light pointer accent follows the active page without hiding the native cursor. */
+.sky-pointer {
+  position: fixed;
+  z-index: 15;
+  inset: 0;
+  pointer-events: none;
+}
+.sky-pointer--spotlight {
+  background: radial-gradient(240px circle at var(--sky-pointer-x) var(--sky-pointer-y), rgba(94, 185, 242, 0.13), transparent 72%);
+}
+.sky-pointer--ring::before,
+.sky-pointer--ring::after {
+  content: '';
+  position: absolute;
+  left: var(--sky-pointer-x);
+  top: var(--sky-pointer-y);
+  border-radius: 9999px;
+  transform: translate(-50%, -50%);
+}
+.sky-pointer--ring::before {
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(33, 125, 184, 0.48);
+  background: rgba(94, 185, 242, 0.08);
+  transition: left 110ms ease-out, top 110ms ease-out, width 180ms ease, height 180ms ease, background-color 180ms ease, border-color 180ms ease;
+}
+.sky-pointer--ring::after {
+  width: 5px;
+  height: 5px;
+  background: #217db8;
+  box-shadow: 0 0 12px rgba(94, 185, 242, 0.7);
+}
+.sky-pointer--ring.is-active::before {
+  width: 48px;
+  height: 48px;
+  border-color: rgba(33, 125, 184, 0.72);
+  background: rgba(94, 185, 242, 0.14);
+}
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .sky-pointer {
+    display: none;
+  }
+}
+
 /* Softer, adaptive selection color */
 ::selection {
-  background: rgb(220 179 82 / 0.3);
+  background: rgb(94 185 242 / 0.26);
 }
 
 /* Accessible focus */
 :where(a, button, input, select, textarea, [role='button']):focus-visible {
-  outline: 3px solid rgba(49, 214, 197, 0.55);
+  outline: 3px solid rgba(50, 153, 216, 0.58);
   outline-offset: 3px;
 }
 
@@ -207,6 +253,9 @@ input[type='number'] {
 
 @media print {
   .no-print {
+    display: none !important;
+  }
+  .sky-pointer {
     display: none !important;
   }
   body {

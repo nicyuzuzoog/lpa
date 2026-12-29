@@ -2,6 +2,7 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext.jsx';
 import Layout from './components/Layout.jsx';
 import { Spinner } from './components/ui.jsx';
+import PointerAtmosphere from './components/PointerAtmosphere.jsx';
 
 import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
@@ -56,7 +57,11 @@ function Protected({ children, perm }) {
 }
 
 export default function App() {
+  const location = useLocation();
+
   return (
+    <>
+    <PointerAtmosphere pathname={location.pathname} />
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
@@ -93,5 +98,6 @@ export default function App() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }
