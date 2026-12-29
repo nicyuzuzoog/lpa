@@ -17,7 +17,7 @@ export function Spinner({ className = 'h-8 w-8' }) {
 export function EmptyState({ title = 'Nothing here yet', message = '', action = null }) {
   return (
     <div className="lux-card flex flex-col items-center justify-center rounded-2xl px-6 py-14 text-center">
-      <img src="/img/crest.svg" alt="" aria-hidden="true" className="mb-4 h-14 w-14 opacity-90" />
+      <img src="/img/light-peace-academy-logo.jpg" alt="" aria-hidden="true" className="mb-4 h-16 w-16 rounded-xl object-contain opacity-95" />
       <p className="font-display text-lg font-semibold text-ink-800 dark:text-cream-100">{title}</p>
       {message && <p className="mt-1 max-w-md text-sm text-gray-500 dark:text-gray-400">{message}</p>}
       {action && <div className="mt-5">{action}</div>}

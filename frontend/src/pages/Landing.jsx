@@ -18,7 +18,7 @@ export default function Landing() {
       <header className="sticky top-0 z-20 border-b border-gold-100/70 bg-cream-50/85 backdrop-blur-md dark:border-ink-800 dark:bg-ink-950/85">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
           <div className="animate-fade-in flex items-center gap-3">
-            <img src="/img/crest.svg" alt="" aria-hidden="true" className="h-10 w-10" />
+            <img src="/img/light-peace-academy-logo.jpg" alt="" aria-hidden="true" className="h-11 w-11 rounded-lg bg-white object-contain p-0.5 shadow-sm" />
             <span className="font-display text-base font-semibold text-ink-900 dark:text-cream-50">Light Peace Academy</span>
           </div>
           <Link

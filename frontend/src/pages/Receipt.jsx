@@ -57,7 +57,7 @@ export default function Receipt() {
     doc.setLineWidth(2);
     doc.rect(30, 30, 555, 780);
 
-    const logoData = await logoToDataUrl(settings.schoolLogo);
+    const logoData = await logoToDataUrl(settings.schoolLogo || '/img/light-peace-academy-logo.jpg');
     let textX = 60;
     if (logoData) {
       try {
@@ -153,9 +153,11 @@ export default function Receipt() {
                   }}
                 />
               ) : (
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-green-50 dark:bg-green-950/40 text-green-600 dark:text-green-400">
-                  <i className="bi bi-mortarboard-fill text-2xl" />
-                </div>
+                <img
+                  src="/img/light-peace-academy-logo.jpg"
+                  alt="Light Peace Academy logo"
+                  className="h-14 w-14 shrink-0 rounded-lg object-contain"
+                />
               )}
               <div>
                 <h1 className="text-xl font-bold text-green-700 dark:text-green-400 sm:text-2xl">{settings.schoolName || 'School'}</h1>

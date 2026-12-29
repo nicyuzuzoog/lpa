@@ -148,7 +148,7 @@ export default function Layout() {
             }}
           />
         ) : (
-          <img src="/img/crest.svg" alt="" aria-hidden="true" className="h-11 w-11 shrink-0 drop-shadow" />
+          <img src="/img/light-peace-academy-logo.jpg" alt="" aria-hidden="true" className="h-11 w-11 shrink-0 rounded-lg bg-white object-contain p-0.5 drop-shadow" />
         )}
         <div className="min-w-0">
           <p className="truncate font-display text-[15px] font-semibold text-white">{schoolName}</p>

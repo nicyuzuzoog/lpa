@@ -25,7 +25,7 @@ function BrandHeader({ brand, user, role, years, year, term, setYear, setTerm, t
             }}
           />
         ) : (
-          <img src="/img/crest.svg" alt="" aria-hidden="true" className="h-14 w-14 shrink-0 drop-shadow-lg" />
+          <img src="/img/light-peace-academy-logo.jpg" alt="" aria-hidden="true" className="h-14 w-14 shrink-0 rounded-xl bg-white object-contain p-0.5 drop-shadow-lg" />
         )}
         <div>
           <p className="lux-eyebrow !text-gold-300">Welcome back</p>

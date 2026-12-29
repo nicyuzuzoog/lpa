@@ -64,7 +64,7 @@ export default function Login() {
 
         <div className="relative z-10 p-10">
           <Link to="/" className="animate-fade-in flex items-center gap-3">
-            <img src="/img/crest.svg" alt="" aria-hidden="true" className="animate-float h-12 w-12 drop-shadow-lg" />
+            <img src="/img/light-peace-academy-logo.jpg" alt="" aria-hidden="true" className="animate-float h-14 w-14 rounded-xl bg-white object-contain p-0.5 drop-shadow-lg" />
             <span className="font-display text-lg font-semibold text-white">Light Peace Academy</span>
           </Link>
         </div>
@@ -108,7 +108,7 @@ export default function Login() {
         <div className="w-full max-w-md">
           {/* Compact brand for small screens */}
           <Link to="/" className="animate-fade-in mb-6 flex items-center justify-center gap-2 lg:hidden">
-            <img src="/img/crest.svg" alt="" aria-hidden="true" className="h-11 w-11" />
+            <img src="/img/light-peace-academy-logo.jpg" alt="" aria-hidden="true" className="h-12 w-12 rounded-lg bg-white object-contain p-0.5 shadow-sm" />
             <span className="font-display text-lg font-semibold text-ink-900 dark:text-cream-50">Light Peace Academy</span>
           </Link>
 

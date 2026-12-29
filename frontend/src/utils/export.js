@@ -20,7 +20,7 @@ export async function getSchoolSettings() {
 export function schoolBranding(settings) {
   return {
     name: settings?.school_name || settings?.schoolName || 'School Management System',
-    logo: settings?.school_logo || settings?.schoolLogo || '',
+    logo: settings?.school_logo || settings?.schoolLogo || '/img/light-peace-academy-logo.jpg',
     address: settings?.school_address || settings?.schoolAddress || '',
     phone: settings?.school_phone || settings?.schoolPhone || '',
     email: settings?.school_email || settings?.schoolEmail || '',
