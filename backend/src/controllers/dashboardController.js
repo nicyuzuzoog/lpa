@@ -76,7 +76,9 @@ async function studentStatusCounts(req, year, term) {
   let outstanding = 0;
 
   for (const s of students) {
-    const studentTerm = s.term || term || '';
+    // Prefer the dashboard-selected term so whole-year students (and legacy term-bound students)
+    // are evaluated against the term being viewed.
+    const studentTerm = term || s.term || '';
     const key = `${s.class}|${s.academicYear}|${studentTerm}`;
     const coreRequired = requiredByKey.get(key) || 0;
     const mealRequired = s.eatsAtSchool ? (mealsByKey.has(key) ? mealsByKey.get(key) : mealFee) : 0;
