@@ -75,7 +75,7 @@ export default function Students() {
       ...EMPTY,
       feeOverrides: { ...EMPTY_OVERRIDES },
       academicYear: activeYear?._id || '',
-      term: '',
+      term: activeYear?.terms?.find((t) => t.status === 'ACTIVE')?.name || activeYear?.terms?.[0]?.name || '',
     });
     setModalOpen(true);
   };

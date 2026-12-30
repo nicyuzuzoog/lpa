@@ -106,7 +106,8 @@ export const createStudent = asyncHandler(async (req, res) => {
   ]);
   if (!classDoc) throw new ApiError(400, 'Selected class is not available in this branch');
   if (!yearDoc) throw new ApiError(400, 'Selected academic year is not available in this branch');
-  if (!(yearDoc.terms || []).some((t) => t.name === term)) throw new ApiError(400, 'Selected term does not belong to this academic year');
+  if (term && !(yearDoc.terms || []).some((t) => t.name === term)) throw new ApiError(400, 'Selected term does not belong to this academic year');
+  const resolvedTerm = term || yearDoc.terms?.find((t) => t.status === 'ACTIVE')?.name || yearDoc.terms?.[0]?.name || '';
 
   const feeOverrides = sanitizeFeeOverrides(req.body.feeOverrides);
 
@@ -127,7 +128,7 @@ export const createStudent = asyncHandler(async (req, res) => {
     dateOfBirth: dateOfBirth || null,
     class: classId,
     academicYear,
-    term: term || '',
+    term: resolvedTerm,
     status: status || 'ACTIVE',
     isNewcomer: !!isNewcomer,
     newcomerCharge: Math.max(0, Number(newcomerCharge) || 0),
@@ -246,7 +247,8 @@ export const updateStudent = asyncHandler(async (req, res) => {
     ]);
     if (!classDoc) throw new ApiError(400, 'Selected class is not available in this branch');
     if (!yearDoc) throw new ApiError(400, 'Selected academic year is not available in this branch');
-    if (!(yearDoc.terms || []).some((t) => t.name === doc.term)) throw new ApiError(400, 'Selected term does not belong to this academic year');
+    if (doc.term && !(yearDoc.terms || []).some((t) => t.name === doc.term)) throw new ApiError(400, 'Selected term does not belong to this academic year');
+    doc.term = doc.term || yearDoc.terms?.find((t) => t.status === 'ACTIVE')?.name || yearDoc.terms?.[0]?.name || '';
   }
 
   // Per-student discounts: merge so a single fee can be changed without
