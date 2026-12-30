@@ -11,7 +11,7 @@ import Table from '../components/Table.jsx';
 import { Modal, ConfirmDialog } from '../components/Modal.jsx';
 import { Button, Field, Input, Select, Textarea } from '../components/Fields.jsx';
 
-const EMPTY_FORM = { student: '', feeType: 'SCHOOL_FEES', amount: '', paymentMethod: 'CASH', payerName: '', paymentDate: '', receivedDate: '', dueDate: '', note: '' };
+const EMPTY_FORM = { student: '', feeType: 'SCHOOL_FEES', amount: '', paymentMethod: 'CASH', payerName: '', paymentDate: '', receivedDate: '', dueDate: '', note: '', term: '' };
 
 const FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'OTHER'];
 
@@ -293,7 +293,8 @@ export default function Payments() {
 
   const openCreate = () => {
     const studentId = params.get('student') || '';
-    setForm({ ...EMPTY_FORM, student: studentId, paymentDate: new Date().toISOString().slice(0, 10) });
+    const defaultTerm = filters.term || activeYear?.terms?.find((t) => t.status === 'ACTIVE')?.name || activeYear?.terms?.[0]?.name || '';
+    setForm({ ...EMPTY_FORM, student: studentId, paymentDate: new Date().toISOString().slice(0, 10), receivedDate: new Date().toISOString().slice(0, 10), term: defaultTerm });
     setLines([{ feeType: 'SCHOOL_FEES', amount: '' }]);
     setSummary(null);
     setUniformBal(null);
@@ -352,8 +353,11 @@ export default function Payments() {
 
     setSaving(true);
     try {
+      if (!form.term) return toast.error('Select a term');
       const d = await post('/payments', {
         student: form.student,
+        academicYear: selected?.academicYear?._id || selected?.academicYear,
+        term: form.term,
         paymentMethod,
         payerName: form.payerName,
         paymentDate: form.paymentDate,
@@ -653,6 +657,12 @@ export default function Payments() {
             <Field label="Payment Method" required>
               <Select value={form.paymentMethod} onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}>
                 {PAYMENT_METHOD_OPTIONS.map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
+              </Select>
+            </Field>
+            <Field label="Term" required>
+              <Select value={form.term} onChange={(e) => setForm({ ...form, term: e.target.value })}>
+                <option value="">Select term...</option>
+                {(activeYear?.terms || []).map((t) => <option key={t._id || t.name} value={t.name}>{t.name}</option>)}
               </Select>
             </Field>
             <Field label="Payment Date (funds reached account)">

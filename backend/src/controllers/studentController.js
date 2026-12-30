@@ -48,7 +48,11 @@ export const listStudents = asyncHandler(async (req, res) => {
   if (req.query.class) filter.class = req.query.class;
   if (req.query.status) filter.status = req.query.status;
   if (req.query.academicYear) filter.academicYear = req.query.academicYear;
-  if (req.query.term) filter.term = req.query.term;
+  if (req.query.term) {
+    // Students are active for the whole academic year. Include year-wide students (no fixed term)
+    // and also legacy students whose term matches.
+    filter.$or = [{ term: req.query.term }, { term: '' }, { term: null }, { term: { $exists: false } }];
+  }
   if (req.query.gender) filter.gender = req.query.gender;
   if (req.query.eatsAtSchool !== undefined && req.query.eatsAtSchool !== '') {
     filter.eatsAtSchool = req.query.eatsAtSchool === 'true';
@@ -76,7 +80,7 @@ export const getStudent = asyncHandler(async (req, res) => {
     .populate('academicYear', 'name');
   if (!student) throw new ApiError(404, 'Student not found');
 
-  const feeSummary = await getStudentFeeSummary(student);
+  const feeSummary = await getStudentFeeSummary(student, { term: req.query.term || student.term });
   const payments = await Payment.find(branchFilter(req, { student: student._id })).sort('-paymentDate').populate('recordedBy', 'fullName username');
 
   res.json({ success: true, item: student, feeSummary, payments });
@@ -85,8 +89,8 @@ export const getStudent = asyncHandler(async (req, res) => {
 export const createStudent = asyncHandler(async (req, res) => {
   const { firstName, lastName, gender, dateOfBirth, class: classId, academicYear, term, status, motherPhone, fatherPhone, photo, notes, studentId, eatsAtSchool, isNewcomer, newcomerCharge } = req.body;
 
-  if (!firstName || !lastName || !gender || !classId || !academicYear || !term) {
-    throw new ApiError(400, 'First name, last name, gender, class, academic year and term are required');
+  if (!firstName || !lastName || !gender || !classId || !academicYear) {
+    throw new ApiError(400, 'First name, last name, gender, class, and academic year are required');
   }
   if (studentId !== undefined && typeof studentId !== 'string') throw new ApiError(400, 'Student ID must be text');
 
@@ -120,7 +124,7 @@ export const createStudent = asyncHandler(async (req, res) => {
     dateOfBirth: dateOfBirth || null,
     class: classId,
     academicYear,
-    term,
+    term: term || '',
     status: status || 'ACTIVE',
     isNewcomer: !!isNewcomer,
     newcomerCharge: Math.max(0, Number(newcomerCharge) || 0),
@@ -168,7 +172,9 @@ export const listMealStudents = asyncHandler(async (req, res) => {
     if (!mongoose.Types.ObjectId.isValid(req.query.academicYear)) throw new ApiError(400, 'Invalid academic year filter');
     filter.academicYear = req.query.academicYear;
   }
-  if (req.query.term) filter.term = req.query.term;
+  if (req.query.term) {
+    filter.$or = [{ term: req.query.term }, { term: '' }, { term: null }, { term: { $exists: false } }];
+  }
   if (req.query.search) {
     const rx = new RegExp(escapeRegex(String(req.query.search).trim()), 'i');
     filter.$or = [{ firstName: rx }, { lastName: rx }, { studentId: rx }];
@@ -180,7 +186,7 @@ export const listMealStudents = asyncHandler(async (req, res) => {
     .sort({ firstName: 1, lastName: 1 })
     .limit(1000);
 
-  const summaries = await batchFeeSummaries(students);
+  const summaries = await batchFeeSummaries(students, { term: req.query.term || '' });
 
   let rows = students.map((s) => {
     const mealsRow = summaries.get(String(s._id))?.rows.find((r) => r.feeType === 'MEALS');

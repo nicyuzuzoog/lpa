@@ -108,7 +108,7 @@ export default function Students() {
     e.preventDefault();
     if (!form.firstName.trim() || !form.lastName.trim()) return toast.error('First and last name are required');
     if (form.firstName.trim().length < 2 || form.lastName.trim().length < 2) return toast.error('Names must be at least 2 characters');
-    if (!form.class || !form.academicYear || !form.term) return toast.error('Class, academic year and term are required');
+    if (!form.class || !form.academicYear) return toast.error('Class and academic year are required');
     if (!form.gender) return toast.error('Select a gender');
     if (form.dateOfBirth && !isPlausibleDob(form.dateOfBirth)) return toast.error('Enter a valid date of birth (not in the future)');
     if (!isPhone(form.motherPhone)) return toast.error('Enter a valid mother phone number');

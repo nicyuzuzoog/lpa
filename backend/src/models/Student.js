@@ -12,7 +12,7 @@ const studentSchema = new mongoose.Schema(
     dateOfBirth: { type: Date, default: null },
     class: { type: mongoose.Schema.Types.ObjectId, ref: 'SchoolClass', required: true },
     academicYear: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicYear', required: true },
-    term: { type: String, required: true },
+    term: { type: String, default: '' }, // optional: students are active for the whole academic year
     status: { type: String, enum: STUDENT_STATUSES, default: 'ACTIVE' },
     isNewcomer: { type: Boolean, default: false },
     // Extra one-time/term charge for newcomers (beyond standard school fees). 0 = none.

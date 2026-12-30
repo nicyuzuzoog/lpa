@@ -36,7 +36,9 @@ function startOfTodayUTC() {
 async function studentStatusCounts(req, year, term) {
   const studentFilter = branchFilter(req, { status: 'ACTIVE' });
   if (year) studentFilter.academicYear = year._id;
-  if (term) studentFilter.term = term;
+  if (term) {
+    studentFilter.$or = [{ term }, { term: '' }, { term: null }, { term: { $exists: false } }];
+  }
 
   const students = await Student.find(studentFilter).select('_id class academicYear term eatsAtSchool').lean();
   if (!students.length) {
@@ -69,11 +71,12 @@ async function studentStatusCounts(req, year, term) {
   let outstanding = 0;
 
   for (const s of students) {
-    const key = `${s.class}|${s.academicYear}|${s.term}`;
+    const studentTerm = s.term || term || '';
+    const key = `${s.class}|${s.academicYear}|${studentTerm}`;
     const coreRequired = requiredByKey.get(key) || 0;
     const mealRequired = s.eatsAtSchool ? (mealsByKey.has(key) ? mealsByKey.get(key) : mealFee) : 0;
     const required = coreRequired + mealRequired;
-    const paidAmount = paidByKey.get(`${s._id}|${s.term}`) || 0;
+    const paidAmount = paidByKey.get(`${s._id}|${studentTerm}`) || 0;
     expected += required;
     collected += paidAmount;
     outstanding += required - paidAmount;

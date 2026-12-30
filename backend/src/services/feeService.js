@@ -58,13 +58,14 @@ function allocateWaterfall(obligations, totalPaid) {
   return result;
 }
 
-async function obligationsFor(student) {
+async function obligationsFor(student, termOverride = null) {
   const academicYearId = student.academicYear?._id || student.academicYear;
   const classId = student.class?._id || student.class;
+  const term = termOverride || student.term;
   const [structures, mealsSetting] = await Promise.all([
     FeeStructure.find({
       academicYear: academicYearId,
-      term: student.term,
+      term,
       class: classId,
       status: 'ACTIVE',
     }).populate('class', 'name').lean(),
@@ -95,19 +96,20 @@ async function obligationsFor(student) {
 
 // How much of the family's money has been allocated to this fee type after
 // applying the meals-first waterfall (uniform payments excluded).
-export async function allocatedPaidFor(student, feeType, { excludePaymentId = null, extraAmount = 0 } = {}) {
+export async function allocatedPaidFor(student, feeType, { excludePaymentId = null, extraAmount = 0, term: termOverride = null } = {}) {
   const academicYearId = student.academicYear?._id || student.academicYear;
+  const term = termOverride || student.term;
   const match = {
     student: student._id,
     academicYear: academicYearId,
-    term: student.term,
+    term,
     status: 'ACTIVE',
     feeType: { $ne: 'UNIFORM' },
   };
   if (excludePaymentId) match._id = { $ne: excludePaymentId };
 
   const [{ obligations }, agg] = await Promise.all([
-    obligationsFor(student),
+    obligationsFor(student, term),
     Payment.aggregate([{ $match: match }, { $group: { _id: null, total: { $sum: '$amount' } } }]),
   ]);
   if (!obligations.some((o) => o.feeType === feeType)) return 0;
@@ -115,17 +117,18 @@ export async function allocatedPaidFor(student, feeType, { excludePaymentId = nu
   return allocateWaterfall(obligations, total)[feeType] || 0;
 }
 
-export async function getStudentFeeSummary(student, { feeType = null } = {}) {
+export async function getStudentFeeSummary(student, { feeType = null, term: termOverride = null } = {}) {
   const academicYearId = student.academicYear?._id || student.academicYear;
+  const term = termOverride || student.term;
   const mealsOverride = feeOverrideFor(student, 'MEALS');
-  const { structures, mealsRequired, obligations } = await obligationsFor(student);
+  const { structures, mealsRequired, obligations } = await obligationsFor(student, term);
 
   const paidAgg = await Payment.aggregate([
     {
       $match: {
         student: student._id,
         academicYear: academicYearId,
-        term: student.term,
+        term,
         status: 'ACTIVE',
       },
     },
@@ -191,7 +194,7 @@ export async function getStudentFeeSummary(student, { feeType = null } = {}) {
 
 // Batch version of getStudentFeeSummary for list endpoints: 3 queries total
 // (setting + fee structures + one payments aggregate) instead of ~3 per student.
-export async function batchFeeSummaries(students) {
+export async function batchFeeSummaries(students, { term: termOverride = null } = {}) {
   const result = new Map();
   if (!students.length) return result;
 
@@ -203,8 +206,9 @@ export async function batchFeeSummaries(students) {
   for (const s of students) {
     const y = s.academicYear?._id || s.academicYear;
     const c = s.class?._id || s.class;
-    if (!y || !c || !s.term) continue;
-    combos.set(`${y}|${s.term}|${c}`, { academicYear: y, term: s.term, class: c });
+    const term = termOverride || s.term;
+    if (!y || !c || !term) continue;
+    combos.set(`${y}|${term}|${c}`, { academicYear: y, term, class: c });
   }
 
   const structures = combos.size
@@ -236,7 +240,8 @@ export async function batchFeeSummaries(students) {
   for (const s of students) {
     const y = s.academicYear?._id || s.academicYear;
     const c = s.class?._id || s.class;
-    const sts = structsByKey.get(`${y}|${s.term}|${c}`) || [];
+    const term = termOverride || s.term || '';
+    const sts = structsByKey.get(`${y}|${term}|${c}`) || [];
     const mealsStructure = sts.find((st) => st.feeType === 'MEALS');
     const mealsStandard = mealsStructure ? mealsStructure.requiredAmount : mealsPerTerm;
     const mealsOverride = feeOverrideFor(s, 'MEALS');
@@ -254,7 +259,7 @@ export async function batchFeeSummaries(students) {
       });
     }
 
-    const paidMap = paidByStudent.get(`${s._id}|${y}|${s.term}`) || {};
+    const paidMap = paidByStudent.get(`${s._id}|${y}|${term}`) || {};
     const totalNonUniformPaid = Object.entries(paidMap)
       .filter(([type]) => type !== 'UNIFORM')
       .reduce((a, [, amount]) => a + amount, 0);

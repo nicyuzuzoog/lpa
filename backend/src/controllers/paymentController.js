@@ -165,9 +165,17 @@ export const createPayment = asyncHandler(async (req, res) => {
   if (req.body.academicYear && String(req.body.academicYear) !== String(student.academicYear._id)) {
     throw new ApiError(400, 'Payment academic year must match the student academic year');
   }
-  if (req.body.term && req.body.term !== student.term) {
-    throw new ApiError(400, 'Payment term must match the student term');
+  const term = req.body.term || student.term;
+  if (!term) throw new ApiError(400, 'Term is required');
+  const yearDoc = student.academicYear;
+  const yearTerms = (yearDoc.terms || []).map((t) => t.name);
+  // If academic year was populated as doc, it may not have terms; fetch if needed
+  let validTerms = yearTerms;
+  if (!validTerms.length) {
+    const y = await (await import('../models/AcademicYear.js')).default.findById(student.academicYear._id || student.academicYear).select('terms').lean();
+    validTerms = (y?.terms || []).map((t) => t.name);
   }
+  if (validTerms.length && !validTerms.includes(term)) throw new ApiError(400, 'Payment term must belong to the student academic year');
 
   if (req.body.receiptNumber) {
     const dup = await Payment.findOne({ receiptNumber: String(req.body.receiptNumber).toUpperCase().trim() });
@@ -176,7 +184,7 @@ export const createPayment = asyncHandler(async (req, res) => {
 
   // Current outstanding per fee type, from the same meals-first waterfall used
   // everywhere else in the app.
-  const before = await getStudentFeeSummary(student);
+  const before = await getStudentFeeSummary(student, { term });
   const balanceByType = {};
   for (const row of before.rows) balanceByType[row.feeType] = row.balance;
 
@@ -260,7 +268,7 @@ export const createPayment = asyncHandler(async (req, res) => {
       receiptNumber: receipt,
       student: student._id,
       academicYear: student.academicYear._id,
-      term: student.term,
+      term,
       feeType,
       amount,
       paymentMethod: normalizedMethod,
@@ -277,7 +285,7 @@ export const createPayment = asyncHandler(async (req, res) => {
   }
 
   // Refresh the stored "balance after" now that every line is in the books.
-  const after = await getStudentFeeSummary(student);
+  const after = await getStudentFeeSummary(student, { term });
   const afterByType = {};
   for (const row of after.rows) afterByType[row.feeType] = row.balance;
   for (const doc of created) {
@@ -287,7 +295,7 @@ export const createPayment = asyncHandler(async (req, res) => {
 
   const uniformDoc = created.find((d) => d.feeType === 'UNIFORM');
   if (uniformDoc) {
-    await refreshUniformEntitlements({ student, academicYear: student.academicYear._id, term: student.term, payment: uniformDoc });
+    await refreshUniformEntitlements({ student, academicYear: student.academicYear._id, term, payment: uniformDoc });
   }
 
   for (const doc of created) {
