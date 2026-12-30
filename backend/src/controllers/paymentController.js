@@ -144,7 +144,7 @@ export const createPayment = asyncHandler(async (req, res) => {
 
   if (!studentRef) throw new ApiError(400, 'Student is required');
   const normalizedMethod = String(paymentMethod || '').trim().toUpperCase();
-  const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'BANK', 'OTHER'];
+  const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'MOMO_PASTER', 'MOMO_M_PASTER', 'BANK', 'OTHER'];
   if (!allowedMethods.includes(normalizedMethod)) throw new ApiError(400, 'Select a valid payment method');
   // The depositor ("Paid by") is captured on every payment so the receipt and
   // the payments list always show who actually paid.
@@ -395,7 +395,7 @@ export const updatePayment = asyncHandler(async (req, res) => {
   const allowed = ['amount', 'paymentMethod', 'paymentDate', 'receivedDate', 'feeType', 'note', 'payerName', 'dueDate'];
   for (const key of allowed) if (req.body[key] !== undefined && req.body[key] !== '') doc[key] = req.body[key];
   const normalizedMethod = String(doc.paymentMethod || '').trim().toUpperCase();
-  const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'BANK', 'OTHER'];
+  const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'MOMO_PASTER', 'MOMO_M_PASTER', 'BANK', 'OTHER'];
   if (!allowedMethods.includes(normalizedMethod)) throw new ApiError(400, 'Select a valid payment method');
   if (req.body.feeType !== undefined && !ALLOWED_FEE_TYPES.includes(req.body.feeType)) throw new ApiError(400, 'Select a valid fee type');
   doc.paymentMethod = normalizedMethod;

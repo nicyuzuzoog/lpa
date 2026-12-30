@@ -74,12 +74,14 @@ export function paymentMethodLabel(m) {
     EQUITY_BANK: 'Equity Bank',
     URUBUTO_PAY: 'Urubuto Pay',
     MOBILE_MONEY: 'Mobile Money',
+    MOMO_PASTER: 'MoMo Paster',
+    MOMO_M_PASTER: 'MoMo M.PASTER',
     BANK: 'Bank (Other)',
     OTHER: 'Other',
   }[m] || m;
 }
 
-export const PAYMENT_METHOD_OPTIONS = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'OTHER'];
+export const PAYMENT_METHOD_OPTIONS = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'MOMO_PASTER', 'MOMO_M_PASTER', 'OTHER'];
 
 export function feeTypeLabel(t) {
   return { SCHOOL_FEES: 'School Fees', MATERIALS: 'Materials', UNIFORM: 'Uniform', MEALS: 'School Meals', TRIP: 'Trip', OTHER: 'Other' }[t] || t;
