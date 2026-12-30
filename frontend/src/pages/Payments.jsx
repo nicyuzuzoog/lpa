@@ -136,7 +136,7 @@ function StudentPicker({ value, onChange }) {
                   className="block w-full px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-green-50 dark:hover:bg-green-950/50"
                 >
                   <span className="font-medium">{s.firstName} {s.lastName}</span>
-                  <span className="ml-2 text-xs text-gray-400 dark:text-gray-500">{s.studentId}</span>
+                  <span className="ml-2 text-xs text-gray-400 dark:text-gray-500">{s.studentId} - {s.class?.name || 'Class unavailable'}</span>
                 </button>
               ))}
             </div>
