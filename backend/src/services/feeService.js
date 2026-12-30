@@ -28,7 +28,8 @@ export function feeOverrideFor(student, feeType) {
 }
 
 function newcomerFeeFor(student) {
-  return student?.isNewcomer ? Math.max(0, Number(student.newcomerCharge) || 0) : 0;
+  const charge = Math.max(0, Number(student?.newcomerCharge) || 0);
+  return charge > 0 ? charge : 0;
 }
 
 export async function mealsRequiredFor(student, termOverride = null) {
