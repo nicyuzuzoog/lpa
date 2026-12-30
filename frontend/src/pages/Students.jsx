@@ -75,7 +75,7 @@ export default function Students() {
       ...EMPTY,
       feeOverrides: { ...EMPTY_OVERRIDES },
       academicYear: activeYear?._id || '',
-      term: activeYear?.terms?.find((t) => t.status === 'ACTIVE')?.name || activeYear?.terms?.[0]?.name || '',
+      term: '',
     });
     setModalOpen(true);
   };
@@ -164,7 +164,7 @@ export default function Students() {
       <Toolbar>
         <div className="flex flex-1 flex-wrap items-center gap-2">
           <Input
-            placeholder="Search name or student ID…"
+            placeholder="Search name or student IDâ€¦"
             value={filters.search}
             onChange={(e) => setFilter('search', e.target.value)}
             className="max-w-xs"
@@ -208,7 +208,7 @@ export default function Students() {
               ),
             },
             { key: 'gender', label: 'Gender', render: (r) => <span className="text-gray-500 dark:text-gray-400">{r.gender === 'MALE' ? 'M' : 'F'}</span> },
-            { key: 'class', label: 'Class', render: (r) => r.class?.name || '—' },
+            { key: 'class', label: 'Class', render: (r) => r.class?.name || 'â€”' },
             {
               key: 'meals',
               label: 'Meals',
@@ -233,7 +233,7 @@ export default function Students() {
             {
               key: 'isNewcomer',
               label: 'Newcomer',
-              render: (r) => r.isNewcomer ? <Badge className="bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400">New</Badge> : <span className="text-gray-300 dark:text-gray-600">—</span>,
+              render: (r) => r.isNewcomer ? <Badge className="bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400">New</Badge> : <span className="text-gray-300 dark:text-gray-600">â€”</span>,
             },
             {
               key: 'discounts',
@@ -241,13 +241,13 @@ export default function Students() {
               render: (r) => {
                 const ov = r.feeOverrides || {};
                 const has = hasDiscount(ov);
-                if (!has) return <span className="text-gray-300 dark:text-gray-600">—</span>;
+                if (!has) return <span className="text-gray-300 dark:text-gray-600">â€”</span>;
                 return (
                   <Badge className="bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400">Has discounts</Badge>
                 );
               },
             },
-            { key: 'academicYear', label: 'Year / Term', render: (r) => <span className="text-gray-500 dark:text-gray-400">{r.academicYear?.name} · {r.term}</span> },
+            { key: 'academicYear', label: 'Academic Year', render: (r) => <span className="text-gray-500 dark:text-gray-400">{r.academicYear?.name || '-'}</span> },
             {
               key: 'phones',
               label: 'Contact (optional)',
@@ -255,7 +255,7 @@ export default function Students() {
                 <span className="text-xs text-gray-500 dark:text-gray-400">
                   {r.motherPhone && <div>M: {r.motherPhone}</div>}
                   {r.fatherPhone && <div>F: {r.fatherPhone}</div>}
-                  {!r.motherPhone && !r.fatherPhone && '—'}
+                  {!r.motherPhone && !r.fatherPhone && 'â€”'}
                 </span>
               ),
             },
@@ -290,7 +290,7 @@ export default function Students() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : editing ? 'Save Changes' : 'Create Student'}</Button>
+            <Button onClick={save} disabled={saving}>{saving ? 'Savingâ€¦' : editing ? 'Save Changes' : 'Create Student'}</Button>
           </>
         }
       >
@@ -327,12 +327,6 @@ export default function Students() {
               {years.map((y) => <option key={y._id} value={y._id}>{y.name}</option>)}
             </Select>
           </Field>
-          <Field label="Term" required>
-            <Select value={form.term} onChange={(e) => setForm({ ...form, term: e.target.value })}>
-              <option value="">Select term</option>
-              {(activeYear?.terms || []).map((t) => <option key={t._id || t.name} value={t.name}>{t.name}</option>)}
-            </Select>
-          </Field>
           <Field label="Mother Phone" hint="Optional">
             <Input value={form.motherPhone} onChange={(e) => setForm({ ...form, motherPhone: e.target.value })} placeholder="e.g. 0781234567" />
           </Field>
@@ -353,7 +347,7 @@ export default function Students() {
           <Field label="Newcomer Extra Charge (RWF)" hint="Optional extra fee for newcomers (beyond standard school fees).">
             <Input type="number" min="0" value={form.newcomerCharge} onChange={(e) => setForm({ ...form, newcomerCharge: e.target.value })} placeholder="e.g. 10000" disabled={!form.isNewcomer} />
           </Field>
-          <Field label="School Feeding" hint="Tick if the student eats at the school — the meal charge is added to their fees.">
+          <Field label="School Feeding" hint="Tick if the student eats at the school â€” the meal charge is added to their fees.">
             <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">
               <input
                 type="checkbox"
