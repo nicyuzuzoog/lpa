@@ -258,6 +258,7 @@ export async function getStudentFeeSummary(student, { feeType = null, term: term
         route: enrollment.route,
         period,
         frequency: enrollment.frequency,
+        transportEnrollment: enrollment._id,
         due,
       });
     }

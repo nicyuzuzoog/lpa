@@ -13,7 +13,7 @@ import { Button, Field, Input, Select, Textarea } from '../components/Fields.jsx
 
 const EMPTY_FORM = { student: '', feeType: 'SCHOOL_FEES', amount: '', paymentMethod: 'CASH', payerName: '', paymentDate: '', receivedDate: '', dueDate: '', note: '', term: '' };
 
-const FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'TRIP', 'OTHER'];
+const FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'TRIP', 'TRANSPORT', 'OTHER'];
 
 // Mirrors the server-side split: money entered for a core fee only covers that
 // fee's outstanding balance; any overflow is recorded against school fees, the
@@ -35,7 +35,7 @@ function allocatePreview(lines, summary) {
   let schoolFeesExtra = 0;
   for (const feeType of order) {
     const amount = requested.get(feeType);
-    if (feeType === 'UNIFORM' || feeType === 'MEALS' || feeType === 'TRIP') { out.push({ feeType, amount }); continue; }
+    if (feeType === 'UNIFORM' || feeType === 'MEALS' || feeType === 'TRIP' || feeType === 'TRANSPORT') { out.push({ feeType, amount }); continue; }
     const balance = balanceByType[feeType] ?? 0;
     const applied = Math.max(0, Math.min(amount, balance));
     if (applied > 0) out.push({ feeType, amount: applied });
@@ -367,7 +367,14 @@ export default function Payments() {
     if (!allowedMethods.includes(paymentMethod)) return toast.error('Select a valid payment method');
     if (!form.payerName.trim()) return toast.error('Enter the name of the person who paid');
 
-    const items = lines.map((l) => ({ feeType: l.feeType, amount: Number(l.amount) }));
+    const items = lines.map((l) => {
+      const row = summary?.rows?.find((item) => item.feeType === l.feeType);
+      return {
+        feeType: l.feeType,
+        amount: Number(l.amount),
+        ...(l.feeType === 'TRANSPORT' ? { transportEnrollment: row?.transportEnrollment, transportPeriod: row?.period } : {}),
+      };
+    });
     if (!items.length) return toast.error('Add at least one fee to pay');
     for (const it of items) {
       if (!it.feeType) return toast.error('Select a fee type for every line');
@@ -392,6 +399,11 @@ export default function Payments() {
       const tripRow = summary?.rows?.find((r) => r.feeType === 'TRIP');
       const tripBalance = tripRow?.activationAfterFirstPayment && tripRow.paid <= 0 ? tripRow.chargeAmount : tripRow?.balance || 0;
       if (tripLine.amount > tripBalance) return toast.error(`Trip payment cannot exceed the outstanding trip balance of ${money(tripBalance)}.`);
+    }
+    const transportLine = items.find((i) => i.feeType === 'TRANSPORT');
+    if (transportLine) {
+      const transportBalance = summary?.rows?.find((r) => r.feeType === 'TRANSPORT')?.balance || 0;
+      if (transportLine.amount > transportBalance) return toast.error(`Transport payment cannot exceed the outstanding balance of ${money(transportBalance)}.`);
     }
 
     if (needsDueDate && !form.dueDate)
@@ -488,17 +500,13 @@ export default function Payments() {
   const nonUniformEntered = lines
     .filter((l) => l.feeType !== 'UNIFORM')
     .reduce((a, l) => a + (Number(l.amount) || 0), 0);
-  const uniformEntered = lines
-    .filter((l) => l.feeType === 'UNIFORM')
-    .reduce((a, l) => a + (Number(l.amount) || 0), 0);
   const tripSummary = summary?.rows?.find((row) => row.feeType === 'TRIP');
   const tripActivationAmount = tripSummary?.activationAfterFirstPayment && tripSummary.paid <= 0 && lines.some((line) => line.feeType === 'TRIP' && Number(line.amount) > 0)
     ? tripSummary.chargeAmount
     : 0;
   const overallRemaining = summary ? Math.max(0, summary.totalBalance + tripActivationAmount - nonUniformEntered) : 0;
-  const uniformRow = summary?.rows?.find((r) => r.feeType === 'UNIFORM');
-  const uniformRemaining = uniformRow ? Math.max(0, uniformRow.balance - uniformEntered) : 0;
-  const needsDueDate = overallRemaining > 0 || uniformRemaining > 0;
+  const hasNonUniformLine = lines.some((line) => line.feeType !== 'UNIFORM' && Number(line.amount) > 0);
+  const needsDueDate = hasNonUniformLine && overallRemaining > 0;
 
   return (
     <div>
@@ -734,7 +742,7 @@ export default function Payments() {
               <Input value={form.payerName} onChange={(e) => setForm({ ...form, payerName: e.target.value })} placeholder="e.g. Jean Bosco" />
             </Field>
             {needsDueDate && (
-              <Field label="Come back to pay by" required hint={`Remaining balance: ${money(overallRemaining + uniformRemaining)}`}>
+              <Field label="Come back to pay by" required hint={`Remaining balance: ${money(overallRemaining)}`}>
                 <Input type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
               </Field>
             )}

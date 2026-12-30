@@ -16,7 +16,7 @@ import { allocatedPaidFor, batchFeeSummaries, feeOverrideFor, getStudentFeeSumma
 import { branchFilter, withBranch } from '../utils/branch.js';
 import { escapeRegex } from '../utils/regex.js';
 
-const ALLOWED_FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'TRIP', 'OTHER'];
+const ALLOWED_FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'TRIP', 'TRANSPORT', 'OTHER'];
 
 function normalizeDay(input) {
   const d = input instanceof Date ? input : new Date(input);
@@ -145,7 +145,12 @@ export const createPayment = asyncHandler(async (req, res) => {
   const rawItems = Array.isArray(req.body.items) && req.body.items.length
     ? req.body.items
     : [{ feeType: req.body.feeType, amount: req.body.amount }];
-  const items = rawItems.map((it) => ({ feeType: it?.feeType, amount: Number(it?.amount) }));
+  const items = rawItems.map((it) => ({
+    feeType: it?.feeType,
+    amount: Number(it?.amount),
+    transportEnrollment: it?.transportEnrollment,
+    transportPeriod: it?.transportPeriod,
+  }));
 
   if (!studentRef) throw new ApiError(400, 'Student is required');
   const normalizedMethod = String(paymentMethod || '').trim().toUpperCase().replace(/[.\s-]+/g, '_');
@@ -163,7 +168,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     if (!Number.isInteger(it.amount)) throw new ApiError(400, 'Payment amount must be a whole number');
   }
 
-  const student = await Student.findOne(branchFilter(req, { _id: studentRef })).populate('class', 'name').populate('academicYear', 'name');
+  const student = await Student.findOne(branchFilter(req, { _id: studentRef })).populate('class', 'name').populate('academicYear', 'name terms');
   if (!student) throw new ApiError(404, 'This student does not exist');
   if (!student.academicYear) throw new ApiError(400, 'This student has no valid academic year');
 
@@ -203,6 +208,17 @@ export const createPayment = asyncHandler(async (req, res) => {
     if (!feeRow || (feeRow.balance <= 0 && !canActivate)) {
       throw new ApiError(400, `${item.feeType} is not payable for this student in ${term}`);
     }
+    if (item.feeType === 'TRANSPORT') {
+      const enrollment = await TransportEnrollment.findOne(branchFilter(req, {
+        _id: item.transportEnrollment,
+        student: student._id,
+        academicYear: student.academicYear._id,
+        status: 'ACTIVE',
+      }));
+      if (!enrollment || String(item.transportEnrollment) !== String(feeRow.transportEnrollment) || item.transportPeriod !== feeRow.period) {
+        throw new ApiError(400, 'This student has no active transport enrollment for the selected period');
+      }
+    }
   }
 
   // Collapse repeated fee types (e.g. two materials lines) into one amount.
@@ -229,7 +245,7 @@ export const createPayment = asyncHandler(async (req, res) => {
       continue;
     }
     const balance = balanceByType[feeType] ?? 0;
-    if (feeType === 'MEALS' || feeType === 'TRIP') {
+    if (feeType === 'MEALS' || feeType === 'TRIP' || feeType === 'TRANSPORT') {
       if (amount > balance) {
         throw new ApiError(
           400,
@@ -237,7 +253,9 @@ export const createPayment = asyncHandler(async (req, res) => {
             ? (balance > 0
               ? `A meal payment cannot exceed the outstanding meal balance of ${balance.toLocaleString('en-US')} RWF`
               : 'This student has no outstanding meal balance to pay')
-            : (balance > 0
+            : feeType === 'TRANSPORT'
+              ? `Transport payment cannot exceed the outstanding transport balance of ${balance.toLocaleString('en-US')} RWF`
+              : (balance > 0
               ? `A trip payment cannot exceed the outstanding trip balance of ${balance.toLocaleString('en-US')} RWF`
               : 'This student has no outstanding trip balance to pay')
         );
@@ -273,9 +291,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     allocations.get('TRIP') > 0 && tripRow?.activationAfterFirstPayment && tripRow.paid <= 0
   );
   const projectedBalance = before.totalBalance + (activatesTrip ? tripRow.chargeAmount : 0) - nonUniformRecorded;
-  const uniformRow = before.rows.find((r) => r.feeType === 'UNIFORM');
-  const uniformRemaining = uniformRow ? uniformRow.balance - (allocations.get('UNIFORM') || 0) : 0;
-  if ((projectedBalance > 0 || uniformRemaining > 0) && !due) {
+  if (nonUniformRecorded > 0 && projectedBalance > 0 && !due) {
     throw new ApiError(400, 'Enter the date the student will come back to pay the remaining balance');
   }
   if (due && normalizeDay(payDate).getTime() > due.getTime()) {
@@ -295,6 +311,10 @@ export const createPayment = asyncHandler(async (req, res) => {
       academicYear: student.academicYear._id,
       term,
       feeType,
+      ...(feeType === 'TRANSPORT' ? {
+        transportEnrollment: items.find((item) => item.feeType === 'TRANSPORT')?.transportEnrollment,
+        transportPeriod: items.find((item) => item.feeType === 'TRANSPORT')?.transportPeriod,
+      } : {}),
       amount,
       paymentMethod: normalizedMethod,
       payerName: String(payerName || '').trim(),
@@ -304,7 +324,7 @@ export const createPayment = asyncHandler(async (req, res) => {
       recordedBy: req.user._id,
       balanceBefore: balanceByType[feeType] ?? 0,
       balanceAfter: (balanceByType[feeType] ?? 0) - amount,
-      note: note || '',
+      note: [feeType === 'TRANSPORT' ? `Transport ${items.find((item) => item.feeType === 'TRANSPORT')?.transportPeriod || ''}` : '', note].filter(Boolean).join(' - '),
     }));
     created.push(doc);
   }
@@ -377,9 +397,9 @@ export const getReceipt = asyncHandler(async (req, res) => {
     .populate('recordedBy', 'fullName username role');
   if (!doc) throw new ApiError(404, 'Payment not found');
 
-  const student = await Student.findById(doc.student._id).populate('class', 'name').populate('academicYear', 'name');
+  const student = await Student.findById(doc.student._id).populate('class', 'name').populate('academicYear', 'name terms');
   if (!student) throw new ApiError(404, 'Student not found');
-  const summary = await getStudentFeeSummary(student, { feeType: doc.feeType });
+  const summary = await getStudentFeeSummary(student, { feeType: doc.feeType, term: doc.term });
 
   const settings = {
     schoolName: (await Setting.get('school_name', 'Light Peace Academy', req.branchId)) || 'Light Peace Academy',
@@ -425,8 +445,8 @@ export const updatePayment = asyncHandler(async (req, res) => {
 
   const student = await Student.findById(doc.student);
   if (!student) throw new ApiError(404, 'Student not found');
-  let required = doc.feeType === 'UNIFORM' ? 0 : await requiredFor(student, doc.feeType, doc.term);
-  let otherPaid = doc.feeType === 'UNIFORM' ? 0 : await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, term: doc.term });
+  let required = ['UNIFORM', 'TRANSPORT'].includes(doc.feeType) ? 0 : await requiredFor(student, doc.feeType, doc.term);
+  let otherPaid = ['UNIFORM', 'TRANSPORT'].includes(doc.feeType) ? 0 : await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, term: doc.term });
   if (doc.feeType === 'TRANSPORT') {
     const enrollment = await TransportEnrollment.findOne(branchFilter(req, { _id: doc.transportEnrollment }));
     if (!enrollment) throw new ApiError(400, 'Transport enrollment for this payment was not found');
