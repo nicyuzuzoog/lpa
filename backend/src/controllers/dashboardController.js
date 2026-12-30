@@ -47,11 +47,15 @@ async function studentStatusCounts(req, year, term) {
 
   const yearMatch = year ? { academicYear: year._id } : {};
   const mealFee = Number(await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT, req.branchId)) || MEALS_FEE_PER_TERM_DEFAULT;
-  const bMatch = req.branchId ? { branch: req.branchId } : {};
+  const bMatch = branchFilter(req);
 
-  const [feeAgg, payAgg] = await Promise.all([
+  const [feeAgg, mealAgg, payAgg] = await Promise.all([
     FeeStructure.aggregate([
-      { $match: { ...bMatch, status: 'ACTIVE', feeType: { $ne: 'UNIFORM' }, ...yearMatch } },
+      { $match: { ...bMatch, status: 'ACTIVE', feeType: { $nin: ['UNIFORM', 'MEALS'] }, ...yearMatch } },
+      { $group: { _id: { c: '$class', y: '$academicYear', t: '$term' }, total: { $sum: '$requiredAmount' } } },
+    ]),
+    FeeStructure.aggregate([
+      { $match: { ...bMatch, status: 'ACTIVE', feeType: 'MEALS', ...yearMatch } },
       { $group: { _id: { c: '$class', y: '$academicYear', t: '$term' }, total: { $sum: '$requiredAmount' } } },
     ]),
     Payment.aggregate([
@@ -61,6 +65,7 @@ async function studentStatusCounts(req, year, term) {
   ]);
 
   const requiredByKey = new Map(feeAgg.map((f) => [`${f._id.c}|${f._id.y}|${f._id.t}`, f.total]));
+  const mealsByKey = new Map(mealAgg.map((f) => [`${f._id.c}|${f._id.y}|${f._id.t}`, f.total]));
   const paidByKey = new Map(payAgg.map((p) => [`${p._id.s}|${p._id.t}`, p.total]));
 
   let paid = 0;
@@ -154,7 +159,7 @@ export const getDashboard = asyncHandler(async (req, res) => {
 
   if (role === 'SUPER_ADMIN') {
     const [studentsAll, notifications] = await Promise.all([
-      Student.countDocuments(branchFilter(req)),
+      Student.countDocuments(branchFilter(req, { status: 'ACTIVE' })),
       Notification.find(branchFilter(req)).sort('-createdAt').limit(6),
     ]);
     payload.totalStudentsAll = studentsAll;

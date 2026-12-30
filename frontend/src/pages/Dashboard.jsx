@@ -62,6 +62,9 @@ function BrandHeader({ brand, user, role, years, year, term, setYear, setTerm, t
 
 function StaffDashboard({ data }) {
   const { finances, collectionRate } = data;
+  const studentCount = data.role === 'SUPER_ADMIN' && Number.isFinite(data.totalStudentsAll)
+    ? data.totalStudentsAll
+    : finances?.totalStudents;
   return (
     <>
       {finances && (
@@ -74,7 +77,7 @@ function StaffDashboard({ data }) {
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatCard label="Total Students" value={finances.totalStudents} icon="bi-people" />
+            <StatCard label="Total Students" value={studentCount} icon="bi-people" />
             <StatCard label="Fully Paid" value={finances.paid} icon="bi-check-circle-fill" tone="green" />
             <StatCard label="Partially Paid" value={finances.partial} icon="bi-halfmarks" tone="amber" />
             <StatCard label="Unpaid" value={finances.unpaid} icon="bi-x-circle-fill" tone="red" />
