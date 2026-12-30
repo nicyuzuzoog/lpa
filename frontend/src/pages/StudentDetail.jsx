@@ -159,7 +159,7 @@ export default function StudentDetail() {
               rows={summary.rows}
               dense
               emptyTitle="No fee structure"
-              emptyMessage="Ask the Super Admin to configure fees for this class and term."
+              emptyMessage="Ask the Super Admin to configure fees for this class and current term."
             />
           </div>
         </div>

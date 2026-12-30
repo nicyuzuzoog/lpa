@@ -77,13 +77,16 @@ export const getStudent = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Student not found');
   const student = await Student.findOne(branchFilter(req, { _id: req.params.id }))
     .populate('class', 'name level')
-    .populate('academicYear', 'name');
+    .populate('academicYear', 'name terms');
   if (!student) throw new ApiError(404, 'Student not found');
 
-  const feeSummary = await getStudentFeeSummary(student, { term: req.query.term || student.term });
+  const yearTerms = student.academicYear?.terms || [];
+  const activeTerm = yearTerms.find((t) => t.status === 'ACTIVE')?.name || yearTerms[0]?.name || student.term || '';
+  const term = req.query.term || activeTerm; // always follow selected/current active term
+  const feeSummary = await getStudentFeeSummary(student, { term });
   const payments = await Payment.find(branchFilter(req, { student: student._id })).sort('-paymentDate').populate('recordedBy', 'fullName username');
 
-  res.json({ success: true, item: student, feeSummary, payments });
+  res.json({ success: true, item: student, feeSummary, payments, currentTerm: term });
 });
 
 export const createStudent = asyncHandler(async (req, res) => {
