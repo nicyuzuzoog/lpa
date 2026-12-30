@@ -17,6 +17,7 @@ import Balances from './pages/Balances.jsx';
 import LowPayers from './pages/LowPayers.jsx';
 import HighDebt from './pages/HighDebt.jsx';
 import Receipt from './pages/Receipt.jsx';
+import UniformReceipt from './pages/UniformReceipt.jsx';
 import Uniforms from './pages/Uniforms.jsx';
 import UniformVerify from './pages/UniformVerify.jsx';
 import Reports from './pages/Reports.jsx';

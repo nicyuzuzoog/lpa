@@ -7,6 +7,8 @@ import {
   listStockTransactions,
   issueToStudent,
   listIssuances,
+  getIssuance,
+  updateIssuance,
   verifyStudent,
   studentUniformBalance,
   distributionReport,
@@ -26,6 +28,8 @@ router.get('/transactions', requirePermission('uniforms:read'), listStockTransac
 
 router.get('/issuances', requirePermission('uniforms:read'), listIssuances);
 router.post('/issuances', requirePermission('uniforms:issue'), issueToStudent);
+router.get('/issuances/:id', requirePermission('uniforms:read'), getIssuance);
+router.put('/issuances/:id', requirePermission('uniforms:issue'), updateIssuance);
 router.get('/verification/:id', requirePermission('uniforms:read'), verifyStudent);
 router.get('/student-balance/:id', requirePermission('uniforms:read'), studentUniformBalance);
 router.get('/distribution', requirePermission('uniforms:read'), distributionReport);

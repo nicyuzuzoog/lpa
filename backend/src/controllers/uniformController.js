@@ -178,9 +178,10 @@ export const issueToStudent = asyncHandler(async (req, res) => {
   if (!student.academicYear) throw new ApiError(400, 'This student has no valid academic year');
 
   const yearId = academicYear || student.academicYear._id;
-  const termName = term || student.term;
-  if (String(yearId) !== String(student.academicYear._id) || termName !== student.term) {
-    throw new ApiError(400, 'Uniform issuance must match the student academic year and term');
+  const termName = term || student.term || req.body.term;
+  if (!termName) throw new ApiError(400, 'Term is required');
+  if (String(yearId) !== String(student.academicYear._id)) {
+    throw new ApiError(400, 'Uniform issuance must match the student academic year');
   }
 
   const lineItems = [];
@@ -198,6 +199,16 @@ export const issueToStudent = asyncHandler(async (req, res) => {
       throw new ApiError(400, `Insufficient stock for ${item.name} (${item.size}): available ${item.quantityRemaining}`);
     }
     lineItems.push({ uniformItem: item._id, name: item.name, size: item.size, gender: item.gender, quantity: qty, amount: item.price * qty, _item: item });
+  }
+
+  const totalAmount = lineItems.reduce((a, it) => a + it.amount, 0);
+  const paidAgg = await Payment.aggregate([
+    { $match: branchFilter(req, { student: student._id, academicYear: yearId, term: termName, feeType: 'UNIFORM', status: 'ACTIVE' }) },
+    { $group: { _id: null, total: { $sum: '$amount' } } },
+  ]);
+  const uniformPaid = paidAgg[0]?.total || 0;
+  if (totalAmount > uniformPaid) {
+    throw new ApiError(400, `Uniform items total (${totalAmount.toLocaleString()} RWF) cannot exceed uniform amount paid (${uniformPaid.toLocaleString()} RWF)`);
   }
 
   for (const line of lineItems) {
@@ -426,4 +437,91 @@ export const distributionReport = asyncHandler(async (req, res) => {
       paidValue: rows.reduce((a, r) => a + r.paidValue, 0),
     },
   });
+});
+
+
+export const getIssuance = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Uniform issuance not found');
+  const doc = await UniformIssuance.findOne(branchFilter(req, { _id: req.params.id }))
+    .populate({ path: 'student', select: 'studentId firstName lastName class gender motherPhone fatherPhone' , populate: { path: 'class', select: 'name' } })
+    .populate('academicYear', 'name')
+    .populate('issuedBy', 'fullName username role');
+  if (!doc) throw new ApiError(404, 'Uniform issuance not found');
+
+  const paidAgg = await Payment.aggregate([
+    { $match: branchFilter(req, { student: doc.student?._id || doc.student, academicYear: doc.academicYear?._id || doc.academicYear, term: doc.term, feeType: 'UNIFORM', status: 'ACTIVE' }) },
+    { $group: { _id: null, total: { $sum: '$amount' } } },
+  ]);
+  const uniformPaid = paidAgg[0]?.total || 0;
+  const totalAmount = (doc.items || []).reduce((a, it) => a + Number(it.amount || 0), 0);
+  res.json({ success: true, item: doc, uniformPaid, totalAmount });
+});
+
+export const updateIssuance = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Uniform issuance not found');
+  const doc = await UniformIssuance.findOne(branchFilter(req, { _id: req.params.id }));
+  if (!doc) throw new ApiError(404, 'Uniform issuance not found');
+
+  const { items, notes, term } = req.body;
+  if (!Array.isArray(items) || !items.length) throw new ApiError(400, 'At least one uniform item is required');
+
+  const student = await Student.findOne(branchFilter(req, { _id: doc.student })).populate('academicYear', 'name');
+  if (!student) throw new ApiError(404, 'Student not found');
+
+  const termName = term || doc.term;
+  const paidAgg = await Payment.aggregate([
+    { $match: branchFilter(req, { student: student._id, academicYear: doc.academicYear, term: termName, feeType: 'UNIFORM', status: 'ACTIVE' }) },
+    { $group: { _id: null, total: { $sum: '$amount' } } },
+  ]);
+  const uniformPaid = paidAgg[0]?.total || 0;
+
+  // restore old stock
+  for (const old of doc.items || []) {
+    const item = await UniformItem.findOne(branchFilter(req, { _id: old.uniformItem }));
+    if (item) {
+      item.quantityIssued = Math.max(0, (item.quantityIssued || 0) - Number(old.quantity || 0));
+      await item.save();
+    }
+  }
+
+  const lineItems = [];
+  for (const line of items) {
+    if (!mongoose.isValidObjectId(line?.uniformItem)) throw new ApiError(400, 'Invalid uniform item identifier');
+    const quantity = Number(line.quantity);
+    if (!Number.isInteger(quantity) || quantity <= 0) throw new ApiError(400, 'Uniform quantity must be a positive whole number');
+    const item = await UniformItem.findOne(branchFilter(req, { _id: line.uniformItem, status: 'ACTIVE' }));
+    if (!item) throw new ApiError(404, 'Uniform item not found');
+    if (quantity > item.quantityRemaining) {
+      throw new ApiError(400, `Insufficient stock for ${item.name} (${item.size}): available ${item.quantityRemaining}`);
+    }
+    lineItems.push({ uniformItem: item._id, name: item.name, size: item.size, gender: item.gender, quantity, amount: item.price * quantity, _item: item });
+  }
+
+  const totalAmount = lineItems.reduce((a, it) => a + it.amount, 0);
+  if (totalAmount > uniformPaid) throw new ApiError(400, `Uniform items total (${totalAmount.toLocaleString()} RWF) cannot exceed uniform amount paid (${uniformPaid.toLocaleString()} RWF)`);
+
+  for (const line of lineItems) {
+    await stockTx({ uniformItem: line._item, type: 'ISSUED', quantity: line.quantity, reason: `Issued to ${student.studentId} (edited)` }, req);
+  }
+
+  doc.items = lineItems.map(({ _item, ...rest }) => rest);
+  doc.notes = notes ?? doc.notes;
+  doc.term = termName;
+  await doc.save();
+
+  await recordAudit(withBranch(req, {
+    user: req.user,
+    action: 'UPDATE',
+    module: 'UNIFORMS',
+    recordId: doc._id,
+    recordLabel: `Uniform issuance updated`,
+    newValue: { items: doc.items, totalAmount },
+    reason: req.body.reason || '',
+  }));
+
+  const populated = await UniformIssuance.findById(doc._id)
+    .populate({ path: 'student', select: 'studentId firstName lastName class', populate: { path: 'class', select: 'name' } })
+    .populate('academicYear', 'name')
+    .populate('issuedBy', 'fullName username');
+  res.json({ success: true, item: populated, uniformPaid, totalAmount });
 });

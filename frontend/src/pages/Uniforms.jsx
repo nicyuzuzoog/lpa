@@ -420,6 +420,7 @@ export default function Uniforms() {
             { key: 'status', label: 'Status', render: (r) => <Badge className={statusColor(r.status)}>{r.status}</Badge> },
             { key: 'createdAt', label: 'Date', render: (r) => formatDate(r.createdAt) },
             { key: 'issuedBy', label: 'Issued By', render: (r) => r.issuedBy?.fullName || '—' },
+            { key: 'actions', label: 'Actions', render: (r) => <Link to={`/app/uniforms/issuances/${r._id}/receipt`} className="font-medium text-green-700 dark:text-green-400 hover:underline">Receipt</Link> },
           ]}
           rows={issuances}
           emptyTitle="No uniforms issued yet"
