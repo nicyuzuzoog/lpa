@@ -132,7 +132,7 @@ export const listPayments = asyncHandler(async (req, res) => {
 });
 
 export const createPayment = asyncHandler(async (req, res) => {
-  const { student: studentRef, paymentMethod, paymentDate, note, payerName, dueDate } = req.body;
+  const { student: studentRef, paymentMethod, paymentDate, receivedDate, note, payerName, dueDate } = req.body;
 
   // A single submission may cover several fee types at once (e.g. materials and
   // school fees together). Callers send `items: [{ feeType, amount }]`; the old
@@ -227,6 +227,12 @@ export const createPayment = asyncHandler(async (req, res) => {
   if (!allocations.size) throw new ApiError(400, 'Nothing to record: the selected fees are already fully paid');
 
   const payDate = paymentDate ? new Date(paymentDate) : new Date();
+  if (Number.isNaN(payDate.getTime())) throw new ApiError(400, 'Payment date is invalid');
+  const recDate = receivedDate ? new Date(receivedDate) : null;
+  if (!recDate || Number.isNaN(recDate.getTime())) throw new ApiError(400, 'Received/acknowledged date is required');
+  if (normalizeDay(recDate).getTime() < normalizeDay(payDate).getTime()) {
+    throw new ApiError(400, 'Received/acknowledged date cannot be before the payment date');
+  }
   let due = null;
   if (dueDate) due = normalizeDay(dueDate);
 
@@ -260,6 +266,7 @@ export const createPayment = asyncHandler(async (req, res) => {
       paymentMethod: normalizedMethod,
       payerName: String(payerName || '').trim(),
       paymentDate: payDate,
+      receivedDate: recDate,
       dueDate: due,
       recordedBy: req.user._id,
       balanceBefore: balanceByType[feeType] ?? 0,
@@ -366,7 +373,7 @@ export const updatePayment = asyncHandler(async (req, res) => {
   if (!reason || !String(reason).trim()) throw new ApiError(400, 'A reason is required to edit a payment');
 
   const before = doc.toObject();
-  const allowed = ['amount', 'paymentMethod', 'paymentDate', 'feeType', 'note', 'payerName', 'dueDate'];
+  const allowed = ['amount', 'paymentMethod', 'paymentDate', 'receivedDate', 'feeType', 'note', 'payerName', 'dueDate'];
   for (const key of allowed) if (req.body[key] !== undefined && req.body[key] !== '') doc[key] = req.body[key];
   const normalizedMethod = String(doc.paymentMethod || '').trim().toUpperCase();
   const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'BANK', 'OTHER'];
@@ -404,6 +411,14 @@ export const updatePayment = asyncHandler(async (req, res) => {
   }
   if (doc.dueDate && normalizeDay(doc.paymentDate).getTime() > normalizeDay(doc.dueDate).getTime()) {
     throw new ApiError(400, 'The come-back-to-pay date cannot be before the payment date');
+  }
+  if (doc.receivedDate) {
+    const recDate = new Date(doc.receivedDate);
+    if (Number.isNaN(recDate.getTime())) throw new ApiError(400, 'Received/acknowledged date is invalid');
+    if (normalizeDay(recDate).getTime() < normalizeDay(new Date(doc.paymentDate)).getTime()) {
+      throw new ApiError(400, 'Received/acknowledged date cannot be before the payment date');
+    }
+    doc.receivedDate = recDate;
   }
 
   await doc.save();

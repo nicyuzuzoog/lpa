@@ -106,7 +106,8 @@ export default function Receipt() {
       ['Previous Balance', money(receipt.balanceBefore)],
       ['Remaining Balance', money(receipt.balanceAfter)],
       ...(receipt.dueDate ? [['Come Back To Pay By', formatDate(receipt.dueDate)]] : []),
-      ['Date', formatDate(receipt.paymentDate, true)],
+      ['Payment Date', formatDate(receipt.paymentDate, true)],
+      ['Received/Acknowledged Date', receipt.receivedDate ? formatDate(receipt.receivedDate, true) : '-'],
       ['Recorded By', `${receipt.recordedBy?.fullName || ''} ${receipt.recordedBy?.role ? `(${receipt.recordedBy.role})` : ''}`],
     ], 60, y, { lineHeight: 18, bold: 'bold' });
 
@@ -182,7 +183,8 @@ export default function Receipt() {
               <p><span className="text-gray-500 dark:text-gray-400">Term:</span> <span className="font-medium">{receipt.term}</span></p>
             </div>
             <div className="space-y-1.5 text-sm sm:text-right">
-              <p><span className="text-gray-500 dark:text-gray-400">Date:</span> <span className="font-medium">{formatDate(receipt.paymentDate, true)}</span></p>
+              <p><span className="text-gray-500 dark:text-gray-400">Payment Date:</span> <span className="font-medium">{formatDate(receipt.paymentDate, true)}</span></p>
+          <p><span className="text-gray-500 dark:text-gray-400">Received/Acknowledged:</span> <span className="font-medium">{receipt.receivedDate ? formatDate(receipt.receivedDate, true) : '?'}</span></p>
               <p><span className="text-gray-500 dark:text-gray-400">Method:</span> <span className="font-medium">{paymentMethodLabel(receipt.paymentMethod)}</span></p>
               {receipt.payerName && <p><span className="text-gray-500 dark:text-gray-400">Paid By:</span> <span className="font-medium">{receipt.payerName}</span></p>}
               <p><span className="text-gray-500 dark:text-gray-400">Recorded By:</span> <span className="font-medium">{receipt.recordedBy?.fullName}</span></p>

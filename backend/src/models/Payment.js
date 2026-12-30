@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+﻿import mongoose from 'mongoose';
 
 export const PAYMENT_METHODS = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'BANK', 'OTHER'];
 export const PAYMENT_STATUSES = ['ACTIVE', 'REVERSED', 'VOID'];
@@ -14,7 +14,8 @@ const paymentSchema = new mongoose.Schema(
     amount: { type: Number, required: true, min: [1, 'Payment amount must be greater than zero'] },
     paymentMethod: { type: String, enum: PAYMENT_METHODS, required: true },
     payerName: { type: String, default: '', trim: true },
-    paymentDate: { type: Date, required: true, default: Date.now },
+    paymentDate: { type: Date, required: true, default: Date.now }, // date funds were made/reached account
+    receivedDate: { type: Date, default: null }, // date payment was received/acknowledged by school
     dueDate: { type: Date, default: null },
     recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     status: { type: String, enum: PAYMENT_STATUSES, default: 'ACTIVE' },
@@ -27,6 +28,7 @@ const paymentSchema = new mongoose.Schema(
 
 paymentSchema.index({ student: 1, academicYear: 1, term: 1, feeType: 1 });
 paymentSchema.index({ paymentDate: 1 });
+paymentSchema.index({ receivedDate: 1 });
 paymentSchema.index({ status: 1 });
 
 export default mongoose.model('Payment', paymentSchema);

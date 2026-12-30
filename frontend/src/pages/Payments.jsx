@@ -11,7 +11,7 @@ import Table from '../components/Table.jsx';
 import { Modal, ConfirmDialog } from '../components/Modal.jsx';
 import { Button, Field, Input, Select, Textarea } from '../components/Fields.jsx';
 
-const EMPTY_FORM = { student: '', feeType: 'SCHOOL_FEES', amount: '', paymentMethod: 'CASH', payerName: '', paymentDate: '', dueDate: '', note: '' };
+const EMPTY_FORM = { student: '', feeType: 'SCHOOL_FEES', amount: '', paymentMethod: 'CASH', payerName: '', paymentDate: '', receivedDate: '', dueDate: '', note: '' };
 
 const FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'OTHER'];
 
@@ -357,6 +357,7 @@ export default function Payments() {
         paymentMethod,
         payerName: form.payerName,
         paymentDate: form.paymentDate,
+        receivedDate: form.receivedDate,
         dueDate: form.dueDate,
         note: form.note,
         items,
@@ -390,7 +391,7 @@ export default function Payments() {
       return toast.error('The come-back-to-pay date cannot be before the payment date');
     setSaving(true);
     try {
-      const d = await put(`/payments/${modal._id}`, { reason: form.reason, amount: Number(form.amount), paymentMethod, payerName: form.payerName, paymentDate: form.paymentDate, dueDate: form.dueDate, note: form.note });
+      const d = await put(`/payments/${modal._id}`, { reason: form.reason, amount: Number(form.amount), paymentMethod, payerName: form.payerName, paymentDate: form.paymentDate, receivedDate: form.receivedDate, dueDate: form.dueDate, note: form.note });
       toast.success(`Payment corrected · ${d.item.receiptNumber}`);
       setModal(null);
       load();
@@ -406,7 +407,8 @@ export default function Payments() {
       amount: p.amount,
       paymentMethod: p.paymentMethod,
       payerName: p.payerName || '',
-      paymentDate: p.paymentDate.slice(0, 10),
+      paymentDate: p.paymentDate ? p.paymentDate.slice(0, 10) : '',
+      receivedDate: p.receivedDate ? p.receivedDate.slice(0, 10) : '',
       dueDate: p.dueDate ? p.dueDate.slice(0, 10) : '',
       note: p.note || '',
       reason: '',
@@ -653,8 +655,11 @@ export default function Payments() {
                 {PAYMENT_METHOD_OPTIONS.map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
               </Select>
             </Field>
-            <Field label="Payment Date">
+            <Field label="Payment Date (funds reached account)">
               <Input type="date" value={form.paymentDate} onChange={(e) => setForm({ ...form, paymentDate: e.target.value })} />
+            </Field>
+            <Field label="Received/Acknowledged Date" required>
+              <Input type="date" value={form.receivedDate} onChange={(e) => setForm({ ...form, receivedDate: e.target.value })} />
             </Field>
             <Field label="Paid by (depositor name)" required hint="The name of the person who actually paid (parent, guardian or student).">
               <Input value={form.payerName} onChange={(e) => setForm({ ...form, payerName: e.target.value })} placeholder="e.g. Jean Bosco" />
@@ -769,8 +774,11 @@ export default function Payments() {
               <Input value={form.payerName} onChange={(e) => setForm({ ...form, payerName: e.target.value })} placeholder="e.g. Jean Bosco" />
             </Field>
           </div>
-          <Field label="Payment Date">
+          <Field label="Payment Date (funds reached account)">
             <Input type="date" value={form.paymentDate} onChange={(e) => setForm({ ...form, paymentDate: e.target.value })} />
+          </Field>
+          <Field label="Received/Acknowledged Date">
+            <Input type="date" value={form.receivedDate} onChange={(e) => setForm({ ...form, receivedDate: e.target.value })} />
           </Field>
           <Field label="Come back to pay by" hint="Required if the student still has a balance after this payment.">
             <Input type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
