@@ -69,8 +69,10 @@ async function studentStatusCounts(req, year, term) {
   let outstanding = 0;
 
   for (const s of students) {
-    const coreRequired = requiredByKey.get(`${s.class}|${s.academicYear}|${s.term}`) || 0;
-    const required = coreRequired + (s.eatsAtSchool ? mealFee : 0);
+    const key = `${s.class}|${s.academicYear}|${s.term}`;
+    const coreRequired = requiredByKey.get(key) || 0;
+    const mealRequired = s.eatsAtSchool ? (mealsByKey.has(key) ? mealsByKey.get(key) : mealFee) : 0;
+    const required = coreRequired + mealRequired;
     const paidAmount = paidByKey.get(`${s._id}|${s.term}`) || 0;
     expected += required;
     collected += paidAmount;
