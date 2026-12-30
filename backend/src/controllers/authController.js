@@ -13,12 +13,22 @@ function signToken(user) {
 }
 
 export const login = asyncHandler(async (req, res) => {
-  const { username, password } = req.body || {};
-  if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
-    throw new ApiError(400, 'Username and password are required');
+  const { username, email, identifier, password } = req.body || {};
+  const loginId = typeof identifier === 'string'
+    ? identifier.trim().toLowerCase()
+    : typeof email === 'string'
+      ? email.trim().toLowerCase()
+      : typeof username === 'string'
+        ? username.trim().toLowerCase()
+        : '';
+  if (!loginId || typeof password !== 'string' || !password) {
+    throw new ApiError(400, 'Username or email and password are required');
   }
 
-  const user = await User.findOne({ username: username.toLowerCase().trim() }).select('+password');
+  const matches = await User.find({
+    $or: [{ username: loginId }, { email: loginId }],
+  }).select('+password').limit(2);
+  const user = matches.length === 1 ? matches[0] : null;
   if (!user || !(await user.comparePassword(password))) {
     throw new ApiError(401, 'Invalid username or password');
   }
@@ -27,7 +37,7 @@ export const login = asyncHandler(async (req, res) => {
   user.lastLoginAt = new Date();
   await user.save();
 
-  await recordAudit({ user, action: 'LOGIN', module: 'AUTH', recordId: user._id, recordLabel: user.username });
+  await recordAudit({ branch: user.branch, user, action: 'LOGIN', module: 'AUTH', recordId: user._id, recordLabel: user.username });
 
   res.json({ success: true, token: signToken(user), user: user.toSafeJSON() });
 });

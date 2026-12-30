@@ -19,6 +19,14 @@ function userFilter(req, extra = {}) {
   return filter;
 }
 
+function normalizedEmail(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string') throw new ApiError(400, 'Enter a valid email address');
+  const email = value.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ApiError(400, 'Enter a valid email address');
+  return email;
+}
+
 export const listUsers = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query);
   const filter = userFilter(req);
@@ -49,8 +57,11 @@ export const createUser = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Only the Super Admin can create a global administrator account');
   }
 
-  const exists = await User.findOne({ username: username.toLowerCase().trim() });
+  const normalizedUsername = username.toLowerCase().trim();
+  const normalized = normalizedEmail(email);
+  const exists = await User.findOne({ username: normalizedUsername });
   if (exists) throw new ApiError(409, 'This username is already taken');
+  if (normalized && await User.exists({ email: normalized })) throw new ApiError(409, 'This email is already assigned to another user');
 
   const isGlobalRole = ['SUPER_ADMIN', 'BIG_BOSS'].includes(role);
   const isGlobalActor = ['SUPER_ADMIN', 'BIG_BOSS'].includes(req.user.role);
@@ -61,10 +72,10 @@ export const createUser = asyncHandler(async (req, res) => {
 
   const user = await User.create({
     fullName,
-    username,
+    username: normalizedUsername,
     password,
     role,
-    email: email || null,
+    email: normalized,
     branch: assignedBranch,
   });
 
@@ -74,7 +85,7 @@ export const createUser = asyncHandler(async (req, res) => {
     module: 'USERS',
     recordId: user._id,
     recordLabel: user.username,
-    newValue: { fullName, username, role, branch: assignedBranch },
+    newValue: { fullName, username: normalizedUsername, role, branch: assignedBranch },
   }));
   await notify(withBranch(req, {
     title: 'New user created',
@@ -93,15 +104,29 @@ export const updateUser = asyncHandler(async (req, res) => {
   const user = await User.findOne(userFilter(req, { _id: req.params.id }));
   if (!user) throw new ApiError(404, 'User not found');
 
-  const { fullName, email, role, status, password, branch } = req.body;
+  const { fullName, username, email, role, status, password, branch } = req.body;
   const before = user.toObject();
+
+  if (username !== undefined) {
+    if (typeof username !== 'string' || !username.trim()) throw new ApiError(400, 'Username is required');
+    const normalizedUsername = username.trim().toLowerCase();
+    const duplicateUsername = await User.exists({ username: normalizedUsername, _id: { $ne: user._id } });
+    if (duplicateUsername) throw new ApiError(409, 'This username is already taken');
+    user.username = normalizedUsername;
+  }
 
   if (role && !ROLES.includes(role)) throw new ApiError(400, 'Invalid role');
   if (role && role !== user.role && user.role === 'SUPER_ADMIN' && req.user._id.equals(user._id)) {
     throw new ApiError(400, 'You cannot change your own role');
   }
   if (fullName) user.fullName = fullName;
-  if (email !== undefined) user.email = email || null;
+  if (email !== undefined) {
+    const normalized = normalizedEmail(email);
+    if (normalized && await User.exists({ email: normalized, _id: { $ne: user._id } })) {
+      throw new ApiError(409, 'This email is already assigned to another user');
+    }
+    user.email = normalized;
+  }
   if (role) user.role = role;
 
   const effectiveRole = role || user.role;
@@ -124,7 +149,7 @@ export const updateUser = asyncHandler(async (req, res) => {
   }
 
   await user.save();
-  const changes = diffObjects(before, user.toObject(), ['fullName', 'email', 'role', 'status', 'branch']);
+  const changes = diffObjects(before, user.toObject(), ['fullName', 'username', 'email', 'role', 'status', 'branch']);
 
   await recordAudit(withBranch(req, {
     user: req.user,
