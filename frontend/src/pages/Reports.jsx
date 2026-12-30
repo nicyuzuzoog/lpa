@@ -109,9 +109,24 @@ export default function Reports() {
               <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <StatCard label="Date" value={formatDate(storage.dailyPayments.date)} icon="bi-calendar-day" />
                 <StatCard label="Total Collected" value={money(storage.dailyPayments.total)} tone="green" icon="bi-cash-coin" />
+                <StatCard label="Cash" value={money(storage.dailyPayments.totalsByChannel?.cash)} icon="bi-cash-stack" />
+                <StatCard label="MoMo" value={money(storage.dailyPayments.totalsByChannel?.momo)} icon="bi-phone" />
+                <StatCard label="Bank" value={money(storage.dailyPayments.totalsByChannel?.bank)} icon="bi-bank" />
+                <StatCard label="Debt Remaining" value={money(storage.dailyPayments.totalsByChannel?.remainingBalance)} tone="red" icon="bi-exclamation-circle" />
                 <StatCard label="Payments" value={storage.dailyPayments.count} icon="bi-receipt-cutoff" />
                 <StatCard label="Recorded By" value={(storage.dailyPayments.byRecorder || []).length} icon="bi-people" />
               </div>
+
+              <h2 className="mb-2 text-sm font-semibold text-gray-700 dark:text-gray-200">Totals by payment channel</h2>
+              <Table
+                columns={[
+                  { key: 'method', label: 'Channel', render: (r) => paymentMethodLabel(r.method) },
+                  { key: 'count', label: 'Payments', className: 'text-right' },
+                  { key: 'total', label: 'Total Amount', className: 'text-right font-semibold text-green-700 dark:text-green-400', render: (r) => money(r.total) },
+                ]}
+                rows={storage.dailyPayments.methodTotals || []}
+                emptyTitle="No payments for this day"
+              />
 
               <h2 className="mb-2 text-sm font-semibold text-gray-700 dark:text-gray-200">Totals by who recorded</h2>
               <Table
@@ -129,9 +144,11 @@ export default function Reports() {
                 columns={[
                   { key: 'receiptNumber', label: 'Receipt', render: (r) => <Link to={`/app/payments/${r._id}/receipt`} className="font-medium text-green-700 dark:text-green-400 hover:underline">{r.receiptNumber}</Link> },
                   { key: 'student', label: 'Student', render: (r) => <span>{r.student?.firstName} {r.student?.lastName} <span className="text-xs text-gray-400">({r.student?.studentId || '-'})</span></span> },
+                  { key: 'payerName', label: 'Paid By', render: (r) => r.payerName || '-' },
                   { key: 'feeType', label: 'Fee Type', render: (r) => feeTypeLabel(r.feeType) },
                   { key: 'amount', label: 'Amount', className: 'text-right font-semibold text-green-700 dark:text-green-400', render: (r) => money(r.amount) },
                   { key: 'paymentMethod', label: 'Method', render: (r) => paymentMethodLabel(r.paymentMethod) },
+                  { key: 'balanceAfter', label: 'Balance Left', className: 'text-right', render: (r) => money(r.balanceAfter) },
                   { key: 'recordedBy', label: 'Recorded By', render: (r) => r.recordedBy?.fullName || r.recordedBy?.username || '-' },
                   { key: 'paymentDate', label: 'Time/Date', render: (r) => formatDate(r.paymentDate, true) },
                 ]}
@@ -145,13 +162,15 @@ export default function Reports() {
                     const rows = storage.dailyPayments.items || [];
                     exportPdf({
                       title: 'Daily Payments Report',
-                      subtitle: `Date: ${formatDate(storage.dailyPayments.date)} | Total: ${money(storage.dailyPayments.total)} | Payments: ${storage.dailyPayments.count}`,
+                      subtitle: `Date: ${formatDate(storage.dailyPayments.date)} | Total: ${money(storage.dailyPayments.total)} | Cash: ${money(storage.dailyPayments.totalsByChannel?.cash)} | MoMo: ${money(storage.dailyPayments.totalsByChannel?.momo)} | Bank: ${money(storage.dailyPayments.totalsByChannel?.bank)} | Debt remaining: ${money(storage.dailyPayments.totalsByChannel?.remainingBalance)}`,
                       columns: [
                         { key: 'receiptNumber', label: 'Receipt' },
                         { key: 'studentName', label: 'Student' },
+                        { key: 'payerName', label: 'Paid By' },
                         { key: 'feeType', label: 'Fee Type', format: (v)=>feeTypeLabel(v) },
                         { key: 'amount', label: 'Amount (RWF)', format: moneyFormat },
                         { key: 'paymentMethod', label: 'Method', format: (v)=>paymentMethodLabel(v) },
+                        { key: 'balanceAfter', label: 'Balance Left (RWF)', format: moneyFormat },
                         { key: 'recordedByName', label: 'Recorded By' },
                         { key: 'paymentDate', label: 'Date', format: (v)=>formatDate(v,true) },
                       ],
@@ -169,9 +188,11 @@ export default function Reports() {
                       columns: [
                         { key: 'receiptNumber', label: 'Receipt' },
                         { key: 'studentName', label: 'Student' },
+                        { key: 'payerName', label: 'Paid By' },
                         { key: 'feeType', label: 'Fee Type', format: (v)=>feeTypeLabel(v) },
                         { key: 'amount', label: 'Amount (RWF)', format: moneyFormat },
                         { key: 'paymentMethod', label: 'Method', format: (v)=>paymentMethodLabel(v) },
+                        { key: 'balanceAfter', label: 'Balance Left (RWF)', format: moneyFormat },
                         { key: 'recordedByName', label: 'Recorded By' },
                         { key: 'paymentDate', label: 'Date', format: (v)=>formatDate(v,true) },
                       ],

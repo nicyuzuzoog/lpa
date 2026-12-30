@@ -245,6 +245,26 @@ export const dailyPayments = asyncHandler(async (req, res) => {
     .populate('recordedBy', 'fullName username')
     .sort({ paymentDate: -1, createdAt: -1 });
   const total = items.reduce((a, p) => a + Number(p.amount || 0), 0);
+  const methodTotals = Object.values(items.reduce((acc, payment) => {
+    const method = payment.paymentMethod || 'OTHER';
+    if (!acc[method]) acc[method] = { method, total: 0, count: 0 };
+    acc[method].total += Number(payment.amount || 0);
+    acc[method].count += 1;
+    return acc;
+  }, {})).sort((a, b) => b.total - a.total);
+  const latestBalanceByObligation = new Map();
+  for (const payment of [...items].sort((a, b) => new Date(b.paymentDate) - new Date(a.paymentDate))) {
+    const key = [payment.student?._id, payment.feeType, payment.academicYear?._id, payment.term, payment.transportEnrollment, payment.transportPeriod].join('|');
+    if (!latestBalanceByObligation.has(key)) latestBalanceByObligation.set(key, Math.max(0, Number(payment.balanceAfter || 0)));
+  }
+  const remainingBalance = [...latestBalanceByObligation.values()].reduce((sum, amount) => sum + amount, 0);
+  const totalsByChannel = {
+    cash: methodTotals.filter((row) => row.method === 'CASH').reduce((sum, row) => sum + row.total, 0),
+    momo: methodTotals.filter((row) => ['MOBILE_MONEY', 'MOMO_PASTER', 'MOMO_M_PASTER'].includes(row.method)).reduce((sum, row) => sum + row.total, 0),
+    bank: methodTotals.filter((row) => ['BANK', 'BANK_OF_KIGALI', 'EQUITY_BANK'].includes(row.method)).reduce((sum, row) => sum + row.total, 0),
+    other: methodTotals.filter((row) => !['CASH', 'MOBILE_MONEY', 'MOMO_PASTER', 'MOMO_M_PASTER', 'BANK', 'BANK_OF_KIGALI', 'EQUITY_BANK'].includes(row.method)).reduce((sum, row) => sum + row.total, 0),
+    remainingBalance,
+  };
   const byRecorder = Object.values(items.reduce((acc, p) => {
     const key = String(p.recordedBy?._id || 'unknown');
     const name = p.recordedBy?.fullName || p.recordedBy?.username || 'Unknown';
@@ -253,5 +273,5 @@ export const dailyPayments = asyncHandler(async (req, res) => {
     acc[key].count += 1;
     return acc;
   }, {})).sort((a, b) => b.total - a.total);
-  res.json({ success: true, date: start.toISOString(), items, total, count: items.length, byRecorder });
+  res.json({ success: true, date: start.toISOString(), items, total, count: items.length, methodTotals, totalsByChannel, byRecorder });
 });
