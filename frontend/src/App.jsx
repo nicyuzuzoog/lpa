@@ -13,6 +13,7 @@ import Classes from './pages/Classes.jsx';
 import AcademicYears from './pages/AcademicYears.jsx';
 import Fees from './pages/Fees.jsx';
 import Payments from './pages/Payments.jsx';
+import Transport from './pages/Transport.jsx';
 import Balances from './pages/Balances.jsx';
 import LowPayers from './pages/LowPayers.jsx';
 import HighDebt from './pages/HighDebt.jsx';
@@ -83,6 +84,7 @@ export default function App() {
 
         <Route path="fees" element={<Protected perm="fees:read"><Fees /></Protected>} />
         <Route path="payments" element={<Protected perm="payments:read"><Payments /></Protected>} />
+        <Route path="transport" element={<Protected perm="transport:read"><Transport /></Protected>} />
         <Route path="payments/balances" element={<Protected perm="payments:read"><Balances /></Protected>} />
         <Route path="payments/ranking" element={<Protected perm="payments:read"><LowPayers /></Protected>} />
         <Route path="payments/high-debt" element={<Protected perm="payments:read"><HighDebt /></Protected>} />

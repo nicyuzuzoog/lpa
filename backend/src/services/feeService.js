@@ -128,7 +128,7 @@ export async function allocatedPaidFor(student, feeType, { excludePaymentId = nu
     academicYear: academicYearId,
     term,
     status: 'ACTIVE',
-    feeType: { $nin: ['UNIFORM', 'TRIP'] },
+    feeType: { $nin: ['UNIFORM', 'TRIP', 'TRANSPORT'] },
   };
   if (excludePaymentId) match._id = { $ne: excludePaymentId };
 
@@ -160,7 +160,7 @@ export async function getStudentFeeSummary(student, { feeType = null, term: term
   ]);
   const paidMap = Object.fromEntries(paidAgg.map((p) => [p._id, p.paid]));
   const totalNonUniformPaid = Object.entries(paidMap)
-    .filter(([type]) => type !== 'UNIFORM' && type !== 'TRIP')
+    .filter(([type]) => type !== 'UNIFORM' && type !== 'TRIP' && type !== 'TRANSPORT')
     .reduce((a, [, amount]) => a + amount, 0);
   const allocation = allocateWaterfall(obligations, totalNonUniformPaid);
 
@@ -324,7 +324,7 @@ export async function batchFeeSummaries(students, { term: termOverride = null } 
 
     const paidMap = paidByStudent.get(`${s._id}|${y}|${term}`) || {};
     const totalNonUniformPaid = Object.entries(paidMap)
-      .filter(([type]) => type !== 'UNIFORM' && type !== 'TRIP')
+      .filter(([type]) => type !== 'UNIFORM' && type !== 'TRIP' && type !== 'TRANSPORT')
       .reduce((a, [, amount]) => a + amount, 0);
     const allocation = allocateWaterfall(obligations, totalNonUniformPaid);
 

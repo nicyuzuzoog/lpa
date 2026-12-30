@@ -6,6 +6,7 @@ import Student from '../models/Student.js';
 import Setting from '../models/Setting.js';
 import UniformEntitlement from '../models/UniformEntitlement.js';
 import UniformItem from '../models/UniformItem.js';
+import TransportEnrollment from '../models/TransportEnrollment.js';
 import ApiError from '../utils/ApiError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { parsePagination, nextSequence, pad } from '../utils/sequence.js';
@@ -424,18 +425,30 @@ export const updatePayment = asyncHandler(async (req, res) => {
 
   const student = await Student.findById(doc.student);
   if (!student) throw new ApiError(404, 'Student not found');
-  const required = doc.feeType === 'UNIFORM' ? 0 : await requiredFor(student, doc.feeType, doc.term);
-  const otherPaid = doc.feeType === 'UNIFORM' ? 0 : await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, term: doc.term });
+  let required = doc.feeType === 'UNIFORM' ? 0 : await requiredFor(student, doc.feeType, doc.term);
+  let otherPaid = doc.feeType === 'UNIFORM' ? 0 : await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, term: doc.term });
+  if (doc.feeType === 'TRANSPORT') {
+    const enrollment = await TransportEnrollment.findOne(branchFilter(req, { _id: doc.transportEnrollment }));
+    if (!enrollment) throw new ApiError(400, 'Transport enrollment for this payment was not found');
+    required = enrollment.amountPerPeriod;
+    const aggregate = await Payment.aggregate([
+      { $match: branchFilter(req, { _id: { $ne: doc._id }, transportEnrollment: enrollment._id, transportPeriod: doc.transportPeriod, feeType: 'TRANSPORT', status: 'ACTIVE' }) },
+      { $group: { _id: null, total: { $sum: '$amount' } } },
+    ]);
+    otherPaid = aggregate[0]?.total || 0;
+  }
   doc.balanceBefore = required - otherPaid;
 
-  if ((doc.feeType === 'MEALS' || doc.feeType === 'TRIP') && Number(doc.amount) > doc.balanceBefore) {
+  if ((doc.feeType === 'MEALS' || doc.feeType === 'TRIP' || doc.feeType === 'TRANSPORT') && Number(doc.amount) > doc.balanceBefore) {
     throw new ApiError(
       400,
       doc.feeType === 'MEALS'
         ? (doc.balanceBefore > 0
           ? `A meal payment cannot exceed the outstanding meal balance of ${doc.balanceBefore.toLocaleString('en-US')} RWF`
           : 'This student has no outstanding meal balance to pay')
-        : (doc.balanceBefore > 0
+        : doc.feeType === 'TRANSPORT'
+          ? `Transport payment cannot exceed the remaining ${doc.balanceBefore.toLocaleString('en-US')} RWF`
+          : (doc.balanceBefore > 0
           ? `A trip payment cannot exceed the outstanding trip balance of ${doc.balanceBefore.toLocaleString('en-US')} RWF`
           : 'This student has no outstanding trip balance to pay')
     );
@@ -443,7 +456,9 @@ export const updatePayment = asyncHandler(async (req, res) => {
 
   doc.balanceAfter = doc.feeType === 'UNIFORM'
     ? 0
-    : required - (await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, extraAmount: Number(doc.amount), term: doc.term }));
+    : doc.feeType === 'TRANSPORT'
+      ? doc.balanceBefore - Number(doc.amount)
+      : required - (await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, extraAmount: Number(doc.amount), term: doc.term }));
 
   if (doc.balanceAfter > 0 && !doc.dueDate) {
     throw new ApiError(400, 'Enter the date the student will come back to pay the remaining balance');

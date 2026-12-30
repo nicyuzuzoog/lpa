@@ -23,6 +23,7 @@ const NAV = [
   {
     section: 'Finance',
     items: [
+      { to: '/app/transport', label: 'Transport', icon: 'bi-bus-front', perm: 'transport:read' },
       { to: '/app/payments', label: 'Payments', icon: 'bi-receipt-cutoff', perm: 'payments:read' },
       { to: '/app/payments/balances', label: 'Student Balances', icon: 'bi-balance-scale', perm: 'payments:read' },
       { to: '/app/payments/ranking', label: 'Payment Ranking', icon: 'bi-sort-numeric-up-alt', perm: 'payments:read' },

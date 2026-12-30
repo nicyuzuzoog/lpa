@@ -88,7 +88,7 @@ export function normalizePaymentMethod(value) {
 }
 
 export function feeTypeLabel(t) {
-  return { SCHOOL_FEES: 'School Fees', MATERIALS: 'Materials', UNIFORM: 'Uniform', MEALS: 'School Meals', TRIP: 'Trip', OTHER: 'Other' }[t] || t;
+  return { SCHOOL_FEES: 'School Fees', MATERIALS: 'Materials', UNIFORM: 'Uniform', MEALS: 'School Meals', TRIP: 'Trip', TRANSPORT: 'Transport', OTHER: 'Other' }[t] || t;
 }
 
 export function roleLabel(r) {

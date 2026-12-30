@@ -60,7 +60,7 @@ async function studentStatusCounts(req, year, term) {
       { $group: { _id: { c: '$class', y: '$academicYear', t: '$term' }, total: { $sum: '$requiredAmount' } } },
     ]),
     Payment.aggregate([
-      { $match: { ...bMatch, status: 'ACTIVE', feeType: { $ne: 'UNIFORM' }, ...yearMatch } },
+      { $match: { ...bMatch, status: 'ACTIVE', feeType: { $nin: ['UNIFORM', 'TRANSPORT'] }, ...yearMatch } },
       { $group: { _id: { s: '$student', t: '$term' }, total: { $sum: '$amount' } } },
     ]),
     Payment.aggregate([

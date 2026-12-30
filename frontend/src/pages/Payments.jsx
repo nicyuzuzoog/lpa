@@ -513,7 +513,7 @@ export default function Payments() {
           <Input placeholder="Search receipt…" value={filters.search} onChange={(e) => setFilter('search', e.target.value)} className="max-w-[140px]" />
           <Select value={filters.feeType} onChange={(e) => setFilter('feeType', e.target.value)}>
             <option value="">All fee types</option>
-            {['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'TRIP', 'OTHER'].map((t) => <option key={t} value={t}>{feeTypeLabel(t)}</option>)}
+            {['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'TRIP', 'TRANSPORT', 'OTHER'].map((t) => <option key={t} value={t}>{feeTypeLabel(t)}</option>)}
           </Select>
           <Select value={filters.paymentMethod} onChange={(e) => setFilter('paymentMethod', e.target.value)}>
             <option value="">All methods</option>

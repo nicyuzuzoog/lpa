@@ -29,6 +29,9 @@ export const PERMISSIONS = {
   'uniforms:manage': ['SUPER_ADMIN', 'ACCOUNTANT'],
   'uniforms:issue': ['SUPER_ADMIN', 'ACCOUNTANT'],
 
+  'transport:read': ALL,
+  'transport:manage': ['SUPER_ADMIN', 'ACCOUNTANT'],
+
   'reports:read': ALL,
   'export': ALL,
 
