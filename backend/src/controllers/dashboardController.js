@@ -36,9 +36,6 @@ function startOfTodayUTC() {
 async function studentStatusCounts(req, year, term) {
   const studentFilter = branchFilter(req, { status: 'ACTIVE' });
   if (year) studentFilter.academicYear = year._id;
-  if (term) {
-    studentFilter.$or = [{ term }, { term: '' }, { term: null }, { term: { $exists: false } }];
-  }
 
   const students = await Student.find(studentFilter).select('_id class academicYear term eatsAtSchool').lean();
   if (!students.length) {
