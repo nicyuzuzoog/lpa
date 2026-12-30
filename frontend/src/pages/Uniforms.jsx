@@ -71,7 +71,7 @@ export default function Uniforms() {
   const location = useLocation();
   const { can } = useAuth();
   const toast = useToast();
-  const [tab, setTab] = useState('stock');
+  const [tab, setTab] = useState('issuances');
   const [items, setItems] = useState([]);
   const [distribution, setDistribution] = useState(null);
   const [issuances, setIssuances] = useState([]);
@@ -305,10 +305,8 @@ export default function Uniforms() {
         }
       />
 
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-2">
         <StatCard label="Uniforms Issued (all time)" value={issuedTotal} icon="bi-tag" tone="green" />
-        <StatCard label="Remaining in Stock" value={remaining} icon="bi-box-seam" />
-        <StatCard label="Low Stock Items" value={lowUniform} icon="bi-exclamation-triangle-fill" tone={lowUniform ? 'red' : 'green'} />
         <StatCard label="Uniform Components" value={items.length} icon="bi-clipboard-data" />
       </div>
 
