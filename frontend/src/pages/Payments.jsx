@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { get, post, put } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { money, formatDate, statusColor, feeTypeLabel, paymentMethodLabel, PAYMENT_METHOD_OPTIONS } from '../utils/format.js';
+import { money, formatDate, statusColor, feeTypeLabel, paymentMethodLabel, PAYMENT_METHOD_OPTIONS, normalizePaymentMethod } from '../utils/format.js';
 import { isPositive, isIntInRange, isFutureDate } from '../utils/validate.js';
 import { exportPdf, exportExcel, moneyFormat } from '../utils/export.js';
 import { PageHeader, Spinner, Badge, Toolbar } from '../components/ui.jsx';
@@ -371,7 +371,7 @@ export default function Payments() {
     if (!form.student) return toast.error('Select a student');
     if (summaryLoading) return toast.error('Wait for the selected student’s current-term fees to load');
     if (!summary) return toast.error('Could not load this student’s fees for the selected term');
-    const paymentMethod = String(form.paymentMethod || '').trim().toUpperCase();
+    const paymentMethod = normalizePaymentMethod(form.paymentMethod);
     const allowedMethods = PAYMENT_METHOD_OPTIONS;
     if (!allowedMethods.includes(paymentMethod)) return toast.error('Select a valid payment method');
     if (!form.payerName.trim()) return toast.error('Enter the name of the person who paid');
@@ -439,9 +439,10 @@ export default function Payments() {
 
   const doEdit = async (e) => {
     e.preventDefault();
-    const paymentMethod = String(form.paymentMethod || '').trim().toUpperCase();
+    const paymentMethod = normalizePaymentMethod(form.paymentMethod);
     const allowedMethods = PAYMENT_METHOD_OPTIONS;
-    if (!allowedMethods.includes(paymentMethod)) return toast.error('Select a valid payment method');
+    const keepLegacyMobileMoney = modal?.paymentMethod === 'MOBILE_MONEY' && paymentMethod === 'MOBILE_MONEY';
+    if (!allowedMethods.includes(paymentMethod) && !keepLegacyMobileMoney) return toast.error('Select a valid payment method');
     if (!form.reason || !form.reason.trim()) return toast.error('A reason is required to correct a payment');
     if (!isPositive(form.amount)) return toast.error('Enter a valid payment amount greater than 0');
     if (!isIntInRange(form.amount, 1)) return toast.error('Payment amount must be a whole number');
@@ -844,6 +845,7 @@ export default function Payments() {
             </Field>
             <Field label="Payment Method">
               <Select value={form.paymentMethod} onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}>
+                {modal?.paymentMethod === 'MOBILE_MONEY' && <option value="MOBILE_MONEY">Mobile Money (existing payment)</option>}
                 {PAYMENT_METHOD_OPTIONS.map((m) => <option key={m} value={m}>{paymentMethodLabel(m)}</option>)}
               </Select>
             </Field>

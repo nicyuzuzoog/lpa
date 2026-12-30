@@ -83,6 +83,10 @@ export function paymentMethodLabel(m) {
 
 export const PAYMENT_METHOD_OPTIONS = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOMO_PASTER', 'MOMO_M_PASTER', 'OTHER'];
 
+export function normalizePaymentMethod(value) {
+  return String(value || '').trim().toUpperCase().replace(/[.\s-]+/g, '_');
+}
+
 export function feeTypeLabel(t) {
   return { SCHOOL_FEES: 'School Fees', MATERIALS: 'Materials', UNIFORM: 'Uniform', MEALS: 'School Meals', TRIP: 'Trip', OTHER: 'Other' }[t] || t;
 }

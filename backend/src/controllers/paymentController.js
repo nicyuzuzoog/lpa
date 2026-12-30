@@ -143,7 +143,7 @@ export const createPayment = asyncHandler(async (req, res) => {
   const items = rawItems.map((it) => ({ feeType: it?.feeType, amount: Number(it?.amount) }));
 
   if (!studentRef) throw new ApiError(400, 'Student is required');
-  const normalizedMethod = String(paymentMethod || '').trim().toUpperCase();
+  const normalizedMethod = String(paymentMethod || '').trim().toUpperCase().replace(/[.\s-]+/g, '_');
   const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOMO_PASTER', 'MOMO_M_PASTER', 'BANK', 'OTHER'];
   if (!allowedMethods.includes(normalizedMethod)) throw new ApiError(400, 'Select a valid payment method');
   // The depositor ("Paid by") is captured on every payment so the receipt and
@@ -403,9 +403,10 @@ export const updatePayment = asyncHandler(async (req, res) => {
   const before = doc.toObject();
   const allowed = ['amount', 'paymentMethod', 'paymentDate', 'receivedDate', 'feeType', 'note', 'payerName', 'dueDate'];
   for (const key of allowed) if (req.body[key] !== undefined && req.body[key] !== '') doc[key] = req.body[key];
-  const normalizedMethod = String(doc.paymentMethod || '').trim().toUpperCase();
+  const normalizedMethod = String(doc.paymentMethod || '').trim().toUpperCase().replace(/[.\s-]+/g, '_');
   const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOMO_PASTER', 'MOMO_M_PASTER', 'BANK', 'OTHER'];
-  if (!allowedMethods.includes(normalizedMethod)) throw new ApiError(400, 'Select a valid payment method');
+  const keepLegacyMobileMoney = before.paymentMethod === 'MOBILE_MONEY' && normalizedMethod === 'MOBILE_MONEY';
+  if (!allowedMethods.includes(normalizedMethod) && !keepLegacyMobileMoney) throw new ApiError(400, 'Select a valid payment method');
   if (req.body.feeType !== undefined && !ALLOWED_FEE_TYPES.includes(req.body.feeType)) throw new ApiError(400, 'Select a valid fee type');
   doc.paymentMethod = normalizedMethod;
   if (!Number.isFinite(Number(doc.amount)) || Number(doc.amount) <= 0) throw new ApiError(400, 'Payment amount must be greater than zero');
