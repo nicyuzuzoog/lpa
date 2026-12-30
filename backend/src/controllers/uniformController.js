@@ -331,20 +331,24 @@ export const verifyStudent = asyncHandler(async (req, res) => {
 export const studentUniformBalance = asyncHandler(async (req, res) => {
   const student = await Student.findOne(branchFilter(req, { _id: req.params.id }))
     .populate('class', 'name')
-    .populate('academicYear', 'name');
+    .populate('academicYear', 'name terms');
   if (!student) throw new ApiError(404, 'Student not found');
   if (!student.academicYear) throw new ApiError(400, 'This student has no valid academic year');
 
   const academicYearId = student.academicYear?._id || student.academicYear;
+  const term = req.query.term || student.term;
+  if (term && !(student.academicYear.terms || []).some((item) => item.name === term)) {
+    throw new ApiError(400, 'Term does not belong to the student academic year');
+  }
 
   const [items, entitlements, paidAgg, issuances] = await Promise.all([
     UniformItem.find(branchFilter(req, { status: 'ACTIVE' })).sort({ createdAt: 1, _id: 1 }),
-    UniformEntitlement.find(branchFilter(req, { student: student._id, academicYear: academicYearId, term: student.term })),
+    UniformEntitlement.find(branchFilter(req, { student: student._id, academicYear: academicYearId, term })),
     Payment.aggregate([
-      { $match: branchFilter(req, { student: student._id, academicYear: academicYearId, term: student.term, feeType: 'UNIFORM', status: 'ACTIVE' }) },
+      { $match: branchFilter(req, { student: student._id, academicYear: academicYearId, term, feeType: 'UNIFORM', status: 'ACTIVE' }) },
       { $group: { _id: null, total: { $sum: '$amount' } } },
     ]),
-    UniformIssuance.find(branchFilter(req, { student: student._id, academicYear: academicYearId, term: student.term, status: { $ne: 'RETURNED' } })).select('items.amount'),
+    UniformIssuance.find(branchFilter(req, { student: student._id, academicYear: academicYearId, term, status: { $ne: 'RETURNED' } })).select('items.amount'),
   ]);
 
   const paid = paidAgg[0]?.total || 0;
@@ -372,6 +376,7 @@ export const studentUniformBalance = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     student,
+    term,
     packageTotal,
     paid,
     issuedValue,

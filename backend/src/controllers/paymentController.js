@@ -187,6 +187,13 @@ export const createPayment = asyncHandler(async (req, res) => {
   const before = await getStudentFeeSummary(student, { term });
   const balanceByType = {};
   for (const row of before.rows) balanceByType[row.feeType] = row.balance;
+  for (const item of items) {
+    if (item.feeType === 'UNIFORM') continue;
+    const feeRow = before.rows.find((row) => row.feeType === item.feeType);
+    if (!feeRow || feeRow.balance <= 0) {
+      throw new ApiError(400, `${item.feeType} is not payable for this student in ${term}`);
+    }
+  }
 
   // Collapse repeated fee types (e.g. two materials lines) into one amount.
   const requested = new Map();

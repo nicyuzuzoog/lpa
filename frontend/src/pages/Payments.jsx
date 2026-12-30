@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { get, post, put } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -35,7 +35,7 @@ function allocatePreview(lines, summary) {
   let schoolFeesExtra = 0;
   for (const feeType of order) {
     const amount = requested.get(feeType);
-    if (feeType === 'UNIFORM' || feeType === 'MEALS') { out.push({ feeType, amount }); continue; }
+    if (feeType === 'UNIFORM' || feeType === 'MEALS' || feeType === 'TRIP') { out.push({ feeType, amount }); continue; }
     const balance = balanceByType[feeType] ?? 0;
     const applied = Math.max(0, Math.min(amount, balance));
     if (applied > 0) out.push({ feeType, amount: applied });
@@ -185,9 +185,12 @@ export default function Payments() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [lines, setLines] = useState([{ feeType: 'SCHOOL_FEES', amount: '' }]);
   const [summary, setSummary] = useState(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
   const [uniformBal, setUniformBal] = useState(null);
+  const [studentYear, setStudentYear] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [saving, setSaving] = useState(false);
+  const studentLoadId = useRef(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -226,7 +229,15 @@ export default function Payments() {
     setFilters((f) => ({ ...f, [k]: v }));
   };
 
-  const activeYear = years.find((y) => y._id === filters.academicYear);
+  const activeYear = years.find((y) => y._id === filters.academicYear) || years.find((y) => y.isActive) || years[0];
+  const paymentYear = studentYear || activeYear;
+
+  const feeTypesForPayment = [...new Set([
+    ...(summary?.rows || [])
+      .filter((row) => row.balance > 0 || (row.feeType === 'UNIFORM' && row.optional))
+      .map((row) => row.feeType),
+    ...(uniformBal?.remaining > 0 ? ['UNIFORM'] : []),
+  ])];
 
   const exportSubtitle = [
     filters.academicYear ? `Year: ${years.find((y) => y._id === filters.academicYear)?.name || ''}` : 'All years',
@@ -273,41 +284,78 @@ export default function Payments() {
     }
   };
 
-  const loadStudentDetails = async (id) => {
+  const loadStudentDetails = async (id, term) => {
+    const requestId = ++studentLoadId.current;
     setSummary(null);
     setUniformBal(null);
-    if (!id) return;
+    if (!id) {
+      setStudentYear(null);
+      setSummaryLoading(false);
+      return;
+    }
+    setSummaryLoading(true);
     try {
+      const base = await get(`/students/${id}`);
+      if (requestId !== studentLoadId.current) return;
+      const year = base.item?.academicYear;
+      const terms = year?.terms || [];
+      const resolvedTerm = terms.some((item) => item.name === term)
+        ? term
+        : terms.find((item) => item.status === 'ACTIVE')?.name || terms[0]?.name || base.currentTerm || '';
+      setStudentYear(year || null);
+      if (resolvedTerm && resolvedTerm !== term) {
+        setForm((current) => ({ ...current, term: resolvedTerm }));
+        return;
+      }
       const [d, u] = await Promise.all([
-        get(`/students/${id}`),
-        get(`/uniforms/student-balance/${id}`).catch(() => null),
+        term ? get(`/students/${id}`, { term }) : Promise.resolve(base),
+        get(`/uniforms/student-balance/${id}`, term ? { term } : {}).catch(() => null),
       ]);
+      if (requestId !== studentLoadId.current) return;
       setSummary(d.feeSummary);
       setUniformBal(u);
     } catch (e) {
+      if (requestId !== studentLoadId.current) return;
       toast.error(e.message);
       setSummary(null);
       setUniformBal(null);
+    } finally {
+      if (requestId === studentLoadId.current) setSummaryLoading(false);
     }
   };
 
+  useEffect(() => {
+    if (modal === 'create' && form.student && form.term) loadStudentDetails(form.student, form.term);
+  }, [modal, form.student, form.term]);
+
+  useEffect(() => {
+    if (modal !== 'create' || form.term || !activeYear) return;
+    const currentTerm = activeYear.terms?.find((t) => t.status === 'ACTIVE')?.name || activeYear.terms?.[0]?.name || '';
+    if (currentTerm) setForm((current) => ({ ...current, term: currentTerm }));
+  }, [modal, form.term, activeYear]);
+
+  useEffect(() => {
+    if (!summary || summaryLoading) return;
+    setLines((current) => current.map((line) => (
+      feeTypesForPayment.includes(line.feeType)
+        ? line
+        : { ...line, feeType: feeTypesForPayment[0] || '' }
+    )));
+  }, [summary, summaryLoading, feeTypesForPayment.join('|')]);
+
   const openCreate = () => {
     const studentId = params.get('student') || '';
-    const defaultTerm = filters.term || activeYear?.terms?.find((t) => t.status === 'ACTIVE')?.name || activeYear?.terms?.[0]?.name || '';
+    const defaultTerm = activeYear?.terms?.find((t) => t.status === 'ACTIVE')?.name || activeYear?.terms?.[0]?.name || '';
     setForm({ ...EMPTY_FORM, student: studentId, paymentDate: new Date().toISOString().slice(0, 10), receivedDate: new Date().toISOString().slice(0, 10), term: defaultTerm });
     setLines([{ feeType: 'SCHOOL_FEES', amount: '' }]);
     setSummary(null);
     setUniformBal(null);
     setModal('create');
-    if (studentId) loadStudentDetails(studentId);
   };
 
-  const onStudentChange = async (id) => {
-    setForm((f) => ({ ...f, student: id }));
-    await loadStudentDetails(id);
-  };
+  const onStudentChange = (id) => setForm((f) => ({ ...f, student: id }));
 
-  const addLine = () => setLines((ls) => [...ls, { feeType: 'SCHOOL_FEES', amount: '' }]);
+  const addLine = () => setLines((ls) => [...ls, { feeType: feeTypesForPayment[0] || '', amount: '' }]);
   const removeLine = (idx) => setLines((ls) => ls.filter((_, i) => i !== idx));
   const setLine = (idx, patch) => setLines((ls) => ls.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
   const addUniformLine = () => {
@@ -321,6 +369,8 @@ export default function Payments() {
   const save = async (e) => {
     e.preventDefault();
     if (!form.student) return toast.error('Select a student');
+    if (summaryLoading) return toast.error('Wait for the selected student’s current-term fees to load');
+    if (!summary) return toast.error('Could not load this student’s fees for the selected term');
     const paymentMethod = String(form.paymentMethod || '').trim().toUpperCase();
     const allowedMethods = PAYMENT_METHOD_OPTIONS;
     if (!allowedMethods.includes(paymentMethod)) return toast.error('Select a valid payment method');
@@ -330,6 +380,7 @@ export default function Payments() {
     if (!items.length) return toast.error('Add at least one fee to pay');
     for (const it of items) {
       if (!it.feeType) return toast.error('Select a fee type for every line');
+      if (!feeTypesForPayment.includes(it.feeType)) return toast.error(`${feeTypeLabel(it.feeType)} is not configured for this student in ${form.term}`);
       if (!isPositive(it.amount)) return toast.error('Enter a valid payment amount greater than 0 on every line');
       if (!isIntInRange(it.amount, 1)) return toast.error('Payment amounts must be whole numbers');
     }
@@ -345,6 +396,11 @@ export default function Payments() {
             : 'This student has no outstanding meal balance to pay'
         );
     }
+    const tripLine = items.find((i) => i.feeType === 'TRIP');
+    if (tripLine) {
+      const tripBalance = summary?.rows?.find((r) => r.feeType === 'TRIP')?.balance || 0;
+      if (tripLine.amount > tripBalance) return toast.error(`Trip payment cannot exceed the outstanding trip balance of ${money(tripBalance)}.`);
+    }
 
     if (needsDueDate && !form.dueDate)
       return toast.error('Enter the date the student will come back to pay the remaining balance');
@@ -356,7 +412,6 @@ export default function Payments() {
       if (!form.term) return toast.error('Select a term');
       const d = await post('/payments', {
         student: form.student,
-        academicYear: selected?.academicYear?._id || selected?.academicYear,
         term: form.term,
         paymentMethod,
         payerName: form.payerName,
@@ -600,7 +655,7 @@ export default function Payments() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
-            <Button onClick={save} disabled={saving}>{saving ? 'Recording…' : 'Record Payment'}</Button>
+            <Button onClick={save} disabled={saving || summaryLoading}>{saving ? 'Recording…' : 'Record Payment'}</Button>
           </>
         }
       >
@@ -612,7 +667,7 @@ export default function Payments() {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <p className="text-sm font-medium text-gray-700 dark:text-gray-300">Fees being paid</p>
-              <button type="button" onClick={addLine} className="text-sm font-medium text-green-700 dark:text-green-400 hover:underline">
+              <button type="button" onClick={addLine} disabled={summaryLoading || !feeTypesForPayment.length} className="text-sm font-medium text-green-700 dark:text-green-400 hover:underline disabled:opacity-50">
                 <i className="bi bi-plus-circle" /> Add another fee
               </button>
             </div>
@@ -624,8 +679,9 @@ export default function Payments() {
                 <div key={idx} className="rounded-lg border border-gray-100 dark:border-gray-800 p-3">
                   <div className="grid gap-2 sm:grid-cols-[1fr,1fr,auto] sm:items-end">
                     <Field label="Fee Type" required>
-                      <Select value={line.feeType} onChange={(e) => setLine(idx, { feeType: e.target.value })}>
-                        {FEE_TYPES.map((t) => <option key={t} value={t}>{feeTypeLabel(t)}</option>)}
+                      <Select value={line.feeType} onChange={(e) => setLine(idx, { feeType: e.target.value })} disabled={summaryLoading || !feeTypesForPayment.length}>
+                        {!feeTypesForPayment.length && <option value="">{summaryLoading ? 'Loading term fees…' : 'Select a student first'}</option>}
+                        {FEE_TYPES.filter((t) => feeTypesForPayment.includes(t)).map((t) => <option key={t} value={t}>{feeTypeLabel(t)}</option>)}
                       </Select>
                     </Field>
                     <Field label="Amount (RWF)" required>
@@ -652,6 +708,11 @@ export default function Payments() {
               );
             })}
           </div>
+          {form.student && summary && !summaryLoading && !feeTypesForPayment.length && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+              No payable fee structures are configured for this student in {form.term}.
+            </p>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Payment Method" required>
@@ -660,9 +721,9 @@ export default function Payments() {
               </Select>
             </Field>
             <Field label="Term" required>
-              <Select value={form.term} onChange={(e) => setForm({ ...form, term: e.target.value })}>
+              <Select value={form.term} onChange={(e) => setForm({ ...form, term: e.target.value })} disabled={!paymentYear?.terms?.length}>
                 <option value="">Select term...</option>
-                {(activeYear?.terms || []).map((t) => <option key={t._id || t.name} value={t.name}>{t.name}</option>)}
+                {(paymentYear?.terms || []).map((t) => <option key={t._id || t.name} value={t.name}>{t.name}</option>)}
               </Select>
             </Field>
             <Field label="Payment Date (funds reached account)">
