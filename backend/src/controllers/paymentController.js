@@ -26,6 +26,10 @@ function normalizeDay(input) {
 async function requiredFor(student, feeType, term = student.term) {
   // Class/term MEALS structures override the general school meal setting.
   if (feeType === 'MEALS') return mealsRequiredFor(student, term);
+  if (feeType === 'SCHOOL_FEES') {
+    const summary = await getStudentFeeSummary(student, { feeType, term });
+    return summary.rows.find((row) => row.feeType === feeType)?.required || 0;
+  }
   const structure = await FeeStructure.findOne({
     class: student.class,
     academicYear: student.academicYear,

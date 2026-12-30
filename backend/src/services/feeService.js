@@ -27,6 +27,10 @@ export function feeOverrideFor(student, feeType) {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+function newcomerFeeFor(student) {
+  return student?.isNewcomer ? Math.max(0, Number(student.newcomerCharge) || 0) : 0;
+}
+
 export async function mealsRequiredFor(student, termOverride = null) {
   const academicYearId = student.academicYear?._id || student.academicYear;
   const classId = student.class?._id || student.class;
@@ -83,6 +87,7 @@ async function obligationsFor(student, termOverride = null) {
   const mealsRequired = mealsOverride ?? (mealsStructure ? mealsStandard : student.eatsAtSchool ? mealsStandard : 0);
 
   const obligations = [];
+  const newcomerExtra = newcomerFeeFor(student);
   if (mealsRequired > 0) {
     obligations.push({ feeType: 'MEALS', required: mealsRequired, standardAmount: mealsStandard });
   }
@@ -90,11 +95,16 @@ async function obligationsFor(student, termOverride = null) {
     if (s.feeType === 'MEALS' || s.feeType === 'TRIP' || OPTIONAL_FEE_TYPES.includes(s.feeType)) continue;
     // Apply the student's personal fee override (discount), if any.
     const override = feeOverrideFor(student, s.feeType);
+    const schoolNewcomerExtra = s.feeType === 'SCHOOL_FEES' ? newcomerExtra : 0;
     obligations.push({
       feeType: s.feeType,
-      required: override ?? s.requiredAmount,
-      standardAmount: s.requiredAmount,
+      required: (override ?? s.requiredAmount) + schoolNewcomerExtra,
+      standardAmount: s.requiredAmount + schoolNewcomerExtra,
+      newcomerExtra: schoolNewcomerExtra,
     });
+  }
+  if (newcomerExtra > 0 && !structures.some((s) => s.feeType === 'SCHOOL_FEES')) {
+    obligations.push({ feeType: 'SCHOOL_FEES', required: newcomerExtra, standardAmount: newcomerExtra, newcomerExtra });
   }
   return { structures, mealsRequired, obligations, mealsStandard };
 }
@@ -201,6 +211,7 @@ export async function getStudentFeeSummary(student, { feeType = null, term: term
     rows.push({
       feeType: s.feeType,
       required,
+      newcomerExtra: ob?.newcomerExtra || 0,
       chargeAmount: activateAfterFirstPayment && paid <= 0 ? s.requiredAmount : required,
       standardAmount: ob?.standardAmount ?? s.requiredAmount,
       discounted: feeOverrideFor(student, s.feeType) !== null && required < (ob?.standardAmount ?? s.requiredAmount),
@@ -210,6 +221,18 @@ export async function getStudentFeeSummary(student, { feeType = null, term: term
       className: s.class?.name,
       optional: OPTIONAL_FEE_TYPES.includes(s.feeType) || activateAfterFirstPayment,
       activationAfterFirstPayment: activateAfterFirstPayment,
+    });
+  }
+
+  const newcomerExtra = newcomerFeeFor(student);
+  if (newcomerExtra > 0 && !structures.some((s) => s.feeType === 'SCHOOL_FEES') && (!feeType || feeType === 'SCHOOL_FEES')) {
+    const obligation = obligations.find((row) => row.feeType === 'SCHOOL_FEES');
+    const required = obligation?.required || newcomerExtra;
+    const paid = allocation.SCHOOL_FEES || 0;
+    rows.push({
+      feeType: 'SCHOOL_FEES', required, standardAmount: required, newcomerExtra,
+      discounted: false, paid, balance: required - paid,
+      status: paymentStatusFor(required, paid), optional: false,
     });
   }
 
@@ -289,9 +312,14 @@ export async function batchFeeSummaries(students, { term: termOverride = null } 
       const override = feeOverrideFor(s, st.feeType);
       obligations.push({
         feeType: st.feeType,
-        required: override ?? st.requiredAmount,
-        standardAmount: st.requiredAmount,
+        required: (override ?? st.requiredAmount) + (st.feeType === 'SCHOOL_FEES' ? newcomerFeeFor(s) : 0),
+        standardAmount: st.requiredAmount + (st.feeType === 'SCHOOL_FEES' ? newcomerFeeFor(s) : 0),
+        newcomerExtra: st.feeType === 'SCHOOL_FEES' ? newcomerFeeFor(s) : 0,
       });
+    }
+    const newcomerExtra = newcomerFeeFor(s);
+    if (newcomerExtra > 0 && !sts.some((st) => st.feeType === 'SCHOOL_FEES')) {
+      obligations.push({ feeType: 'SCHOOL_FEES', required: newcomerExtra, standardAmount: newcomerExtra, newcomerExtra });
     }
 
     const paidMap = paidByStudent.get(`${s._id}|${y}|${term}`) || {};
@@ -325,6 +353,7 @@ export async function batchFeeSummaries(students, { term: termOverride = null } 
       rows.push({
         feeType: st.feeType,
         required,
+        newcomerExtra: ob?.newcomerExtra || 0,
         chargeAmount: activateAfterFirstPayment && paid <= 0 ? st.requiredAmount : required,
         standardAmount: ob?.standardAmount ?? st.requiredAmount,
         discounted: feeOverrideFor(s, st.feeType) !== null && required < (ob?.standardAmount ?? st.requiredAmount),
@@ -334,6 +363,17 @@ export async function batchFeeSummaries(students, { term: termOverride = null } 
         className: st.class?.name,
         optional: OPTIONAL_FEE_TYPES.includes(st.feeType) || activateAfterFirstPayment,
         activationAfterFirstPayment: activateAfterFirstPayment,
+      });
+    }
+
+    if (newcomerExtra > 0 && !sts.some((st) => st.feeType === 'SCHOOL_FEES')) {
+      const obligation = obligations.find((row) => row.feeType === 'SCHOOL_FEES');
+      const required = obligation?.required || newcomerExtra;
+      const schoolPaid = allocation.SCHOOL_FEES || 0;
+      rows.push({
+        feeType: 'SCHOOL_FEES', required, standardAmount: required, newcomerExtra,
+        discounted: false, paid: schoolPaid, balance: required - schoolPaid,
+        status: paymentStatusFor(required, schoolPaid), optional: false,
       });
     }
 

@@ -97,7 +97,8 @@ async function studentStatusCounts(req, year, term) {
     const uniformPaid = uniformPaidByKey.get(`${s._id}|${studentTerm}`) || 0;
     const uniformRequired = uniformPaid;
     const tripRequired = tripPaidByKey.get(`${s._id}|${studentTerm}`) > 0 ? (deferredTripByKey.get(key) || 0) : 0;
-    const required = coreRequired + tripRequired + mealRequired + uniformRequired;
+    const newcomerExtra = s.isNewcomer ? Math.max(0, Number(s.newcomerCharge) || 0) : 0;
+    const required = coreRequired + newcomerExtra + tripRequired + mealRequired + uniformRequired;
     const paidAmount = (paidByKey.get(`${s._id}|${studentTerm}`) || 0) + uniformPaid;
     expected += required;
     collected += paidAmount;
