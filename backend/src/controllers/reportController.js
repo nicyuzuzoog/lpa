@@ -229,3 +229,29 @@ export const feeStructuresReport = asyncHandler(async (req, res) => {
 
   res.json({ success: true, rows, total: rows.reduce((a, r) => a + r.requiredAmount, 0) });
 });
+
+
+export const dailyPayments = asyncHandler(async (req, res) => {
+  const date = req.query.date ? new Date(req.query.date) : new Date();
+  if (Number.isNaN(date.getTime())) throw new ApiError(400, 'Invalid date');
+  const start = new Date(date); start.setHours(0, 0, 0, 0);
+  const end = new Date(date); end.setHours(23, 59, 59, 999);
+  const match = branchFilter(req, { status: 'ACTIVE', paymentDate: { $gte: start, $lte: end } });
+  if (req.query.paymentMethod) match.paymentMethod = req.query.paymentMethod;
+  if (req.query.feeType) match.feeType = req.query.feeType;
+  const items = await Payment.find(match)
+    .populate({ path: 'student', select: 'studentId firstName lastName class', populate: { path: 'class', select: 'name' } })
+    .populate('academicYear', 'name')
+    .populate('recordedBy', 'fullName username')
+    .sort({ paymentDate: -1, createdAt: -1 });
+  const total = items.reduce((a, p) => a + Number(p.amount || 0), 0);
+  const byRecorder = Object.values(items.reduce((acc, p) => {
+    const key = String(p.recordedBy?._id || 'unknown');
+    const name = p.recordedBy?.fullName || p.recordedBy?.username || 'Unknown';
+    if (!acc[key]) acc[key] = { name, total: 0, count: 0 };
+    acc[key].total += Number(p.amount || 0);
+    acc[key].count += 1;
+    return acc;
+  }, {})).sort((a, b) => b.total - a.total);
+  res.json({ success: true, date: start.toISOString(), items, total, count: items.length, byRecorder });
+});

@@ -8,7 +8,7 @@ import { PageHeader, Spinner, Badge, Toolbar, StatCard } from '../components/ui.
 import Table from '../components/Table.jsx';
 import { Button, Input, Select } from '../components/Fields.jsx';
 
-const TABS = ['Collections', 'Payment Breakdown', 'Student Statement', 'Uniforms', 'Fee Structures'];
+const TABS = ['Daily Payments', 'Collections', 'Payment Breakdown', 'Student Statement', 'Uniforms', 'Fee Structures'];
 
 export default function Reports() {
   const toast = useToast();
@@ -17,7 +17,7 @@ export default function Reports() {
   const [classes, setClasses] = useState([]);
   const [storage, setStorage] = useState({});
 
-  const [filters, setFilters] = useState({ academicYear: '', term: '', class: '', dateFrom: '', dateTo: '', period: 'daily', dimension: 'feeType', feeType: '', paymentMethod: '' });
+  const [filters, setFilters] = useState({ academicYear: '', term: '', class: '', dateFrom: '', dateTo: '', period: 'daily', dimension: 'feeType', feeType: '', paymentMethod: '', dailyDate: new Date().toISOString().slice(0,10) });
 
   const loadRefs = useCallback(async () => {
     try {
@@ -43,6 +43,7 @@ export default function Reports() {
   );
 
   useEffect(() => {
+    if (tab === 'Daily Payments') run('dailyPayments', '/reports/financial/daily-payments', { date: filters.dailyDate }).then(() => {}).catch((e) => toast.error(e.message));
     if (tab === 'Collections') run('collections', '/reports/financial/collections', {}).then(() => {}).catch((e) => toast.error(e.message));
     if (tab === 'Payment Breakdown') run('breakdown', '/reports/financial/breakdown', {}).then(() => {}).catch((e) => toast.error(e.message));
     if (tab === 'Uniforms') run('uniforms', '/reports/uniforms', {}).then(() => {}).catch((e) => toast.error(e.message));
@@ -81,7 +82,7 @@ export default function Reports() {
 
   return (
     <div>
-      <PageHeader title="Reports" subtitle="Financial and uniform reports. Exports respect your active filters." />
+      <PageHeader title="Reports" subtitle="Financial and uniform reports. Exports respect your active filters." action={<Button variant="secondary" onClick={() => window.print()}><i className="bi bi-printer mr-1" /> Print</Button>} />
 
       <div className="mb-4 flex gap-1 overflow-x-auto rounded-2xl border border-gold-100/70 dark:border-ink-800 bg-white dark:bg-ink-900 p-1 shadow-sm">
         {TABS.map((t) => (
@@ -91,6 +92,100 @@ export default function Reports() {
         ))}
       </div>
 
+
+      {tab === 'Daily Payments' && (
+        <div>
+          <Toolbar>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input type="date" value={filters.dailyDate} onChange={(e) => setFilters({ ...filters, dailyDate: e.target.value })} className="!w-[170px]" />
+              <Button variant="secondary" onClick={() => setFilters({ ...filters, dailyDate: new Date().toISOString().slice(0,10) })}>Today</Button>
+              <Button variant="secondary" onClick={() => window.print()}><i className="bi bi-printer mr-1" /> Print</Button>
+            </div>
+          </Toolbar>
+          {!storage.dailyPayments ? (
+            <Spinner />
+          ) : (
+            <>
+              <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <StatCard label="Date" value={formatDate(storage.dailyPayments.date)} icon="bi-calendar-day" />
+                <StatCard label="Total Collected" value={money(storage.dailyPayments.total)} tone="green" icon="bi-cash-coin" />
+                <StatCard label="Payments" value={storage.dailyPayments.count} icon="bi-receipt-cutoff" />
+                <StatCard label="Recorded By" value={(storage.dailyPayments.byRecorder || []).length} icon="bi-people" />
+              </div>
+
+              <h2 className="mb-2 text-sm font-semibold text-gray-700 dark:text-gray-200">Totals by who recorded</h2>
+              <Table
+                columns={[
+                  { key: 'name', label: 'Recorded By', render: (r) => <span className="font-medium text-gray-900 dark:text-gray-100">{r.name}</span> },
+                  { key: 'count', label: 'Payments', className: 'text-right' },
+                  { key: 'total', label: 'Total Amount', className: 'text-right font-semibold text-green-700 dark:text-green-400', render: (r) => money(r.total) },
+                ]}
+                rows={storage.dailyPayments.byRecorder || []}
+                emptyTitle="No payments for this day"
+              />
+
+              <h2 className="mb-2 mt-6 text-sm font-semibold text-gray-700 dark:text-gray-200">All payments of the day</h2>
+              <Table
+                columns={[
+                  { key: 'receiptNumber', label: 'Receipt', render: (r) => <Link to={`/app/payments/${r._id}/receipt`} className="font-medium text-green-700 dark:text-green-400 hover:underline">{r.receiptNumber}</Link> },
+                  { key: 'student', label: 'Student', render: (r) => <span>{r.student?.firstName} {r.student?.lastName} <span className="text-xs text-gray-400">({r.student?.studentId || '-'})</span></span> },
+                  { key: 'feeType', label: 'Fee Type', render: (r) => feeTypeLabel(r.feeType) },
+                  { key: 'amount', label: 'Amount', className: 'text-right font-semibold text-green-700 dark:text-green-400', render: (r) => money(r.amount) },
+                  { key: 'paymentMethod', label: 'Method', render: (r) => paymentMethodLabel(r.paymentMethod) },
+                  { key: 'recordedBy', label: 'Recorded By', render: (r) => r.recordedBy?.fullName || r.recordedBy?.username || '-' },
+                  { key: 'paymentDate', label: 'Time/Date', render: (r) => formatDate(r.paymentDate, true) },
+                ]}
+                rows={storage.dailyPayments.items || []}
+                emptyTitle="No payments for this day"
+              />
+              <div className="mt-3 flex justify-end gap-2">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    const rows = storage.dailyPayments.items || [];
+                    exportPdf({
+                      title: 'Daily Payments Report',
+                      subtitle: `Date: ${formatDate(storage.dailyPayments.date)} | Total: ${money(storage.dailyPayments.total)} | Payments: ${storage.dailyPayments.count}`,
+                      columns: [
+                        { key: 'receiptNumber', label: 'Receipt' },
+                        { key: 'studentName', label: 'Student' },
+                        { key: 'feeType', label: 'Fee Type', format: (v)=>feeTypeLabel(v) },
+                        { key: 'amount', label: 'Amount (RWF)', format: moneyFormat },
+                        { key: 'paymentMethod', label: 'Method', format: (v)=>paymentMethodLabel(v) },
+                        { key: 'recordedByName', label: 'Recorded By' },
+                        { key: 'paymentDate', label: 'Date', format: (v)=>formatDate(v,true) },
+                      ],
+                      rows: rows.map((r)=> ({ ...r, studentName: `${r.student?.firstName || ''} ${r.student?.lastName || ''} (${r.student?.studentId || '-'})`, recordedByName: r.recordedBy?.fullName || r.recordedBy?.username || '-' })),
+                      fileName: `daily-payments-${filters.dailyDate}`,
+                    });
+                  }}
+                >PDF</Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    const rows = storage.dailyPayments.items || [];
+                    exportExcel({
+                      title: 'Daily Payments Report',
+                      columns: [
+                        { key: 'receiptNumber', label: 'Receipt' },
+                        { key: 'studentName', label: 'Student' },
+                        { key: 'feeType', label: 'Fee Type', format: (v)=>feeTypeLabel(v) },
+                        { key: 'amount', label: 'Amount (RWF)', format: moneyFormat },
+                        { key: 'paymentMethod', label: 'Method', format: (v)=>paymentMethodLabel(v) },
+                        { key: 'recordedByName', label: 'Recorded By' },
+                        { key: 'paymentDate', label: 'Date', format: (v)=>formatDate(v,true) },
+                      ],
+                      rows: rows.map((r)=> ({ ...r, studentName: `${r.student?.firstName || ''} ${r.student?.lastName || ''} (${r.student?.studentId || '-'})`, recordedByName: r.recordedBy?.fullName || r.recordedBy?.username || '-' })),
+                      fileName: `daily-payments-${filters.dailyDate}`,
+                      sheetName: 'Daily Payments',
+                    });
+                  }}
+                >Excel</Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
       {tab === 'Collections' && (
         <div>
           {filterBar(
