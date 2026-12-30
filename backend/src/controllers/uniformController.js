@@ -195,9 +195,7 @@ export const issueToStudent = asyncHandler(async (req, res) => {
   for (const [uniformItemId, qty] of quantities) {
     const item = await UniformItem.findOne(branchFilter(req, { _id: uniformItemId, status: 'ACTIVE' }));
     if (!item) throw new ApiError(404, 'Uniform item not found');
-    if (qty > item.quantityRemaining) {
-      throw new ApiError(400, `Insufficient stock for ${item.name} (${item.size}): available ${item.quantityRemaining}`);
-    }
+    // stock check skipped for now
     lineItems.push({ uniformItem: item._id, name: item.name, size: item.size, gender: item.gender, quantity: qty, amount: item.price * qty, _item: item });
   }
 
@@ -207,13 +205,16 @@ export const issueToStudent = asyncHandler(async (req, res) => {
     { $group: { _id: null, total: { $sum: '$amount' } } },
   ]);
   const uniformPaid = paidAgg[0]?.total || 0;
-  if (totalAmount > uniformPaid) {
-    throw new ApiError(400, `Uniform items total (${totalAmount.toLocaleString()} RWF) cannot exceed uniform amount paid (${uniformPaid.toLocaleString()} RWF)`);
+  const priorIssuances = await UniformIssuance.find(branchFilter(req, {
+    student: student._id, academicYear: yearId, term: termName, status: { $ne: 'RETURNED' },
+  })).select('items.amount');
+  const alreadyAllocated = priorIssuances.reduce((sum, receipt) => sum + receipt.items.reduce((lineSum, line) => lineSum + Number(line.amount || 0), 0), 0);
+  const availableForReceipt = Math.max(0, uniformPaid - alreadyAllocated);
+  if (totalAmount !== availableForReceipt) {
+    throw new ApiError(400, `Receipt total must match the available uniform payment (${availableForReceipt.toLocaleString()} RWF)`);
   }
 
-  for (const line of lineItems) {
-    await stockTx({ uniformItem: line._item, type: 'ISSUED', quantity: line.quantity, reason: `Issued to ${student.studentId}` }, req);
-  }
+  // stock movement intentionally skipped for now
 
   const doc = await UniformIssuance.create(withBranch(req, {
     student: student._id,
@@ -243,7 +244,7 @@ export const issueToStudent = asyncHandler(async (req, res) => {
   }));
 
   const populated = await doc.populate('issuedBy', 'fullName username');
-  res.status(201).json({ success: true, item: populated });
+  res.status(201).json({ success: true, item: populated, uniformPaid, availableForReceipt });
 });
 
 export const listIssuances = asyncHandler(async (req, res) => {
@@ -336,16 +337,19 @@ export const studentUniformBalance = asyncHandler(async (req, res) => {
 
   const academicYearId = student.academicYear?._id || student.academicYear;
 
-  const [items, entitlements, paidAgg] = await Promise.all([
+  const [items, entitlements, paidAgg, issuances] = await Promise.all([
     UniformItem.find(branchFilter(req, { status: 'ACTIVE' })).sort({ createdAt: 1, _id: 1 }),
     UniformEntitlement.find(branchFilter(req, { student: student._id, academicYear: academicYearId, term: student.term })),
     Payment.aggregate([
       { $match: branchFilter(req, { student: student._id, academicYear: academicYearId, term: student.term, feeType: 'UNIFORM', status: 'ACTIVE' }) },
       { $group: { _id: null, total: { $sum: '$amount' } } },
     ]),
+    UniformIssuance.find(branchFilter(req, { student: student._id, academicYear: academicYearId, term: student.term, status: { $ne: 'RETURNED' } })).select('items.amount'),
   ]);
 
   const paid = paidAgg[0]?.total || 0;
+  const issuedValue = issuances.reduce((sum, receipt) => sum + receipt.items.reduce((lineSum, line) => lineSum + Number(line.amount || 0), 0), 0);
+  const availableForReceipt = Math.max(0, paid - issuedValue);
   const packageTotal = items.reduce((a, i) => a + i.price, 0);
   const remaining = Math.max(0, packageTotal - paid);
 
@@ -370,6 +374,8 @@ export const studentUniformBalance = asyncHandler(async (req, res) => {
     student,
     packageTotal,
     paid,
+    issuedValue,
+    availableForReceipt,
     remaining,
     overpaid: Math.max(0, paid - packageTotal),
     items: rows,
@@ -454,7 +460,19 @@ export const getIssuance = asyncHandler(async (req, res) => {
   ]);
   const uniformPaid = paidAgg[0]?.total || 0;
   const totalAmount = (doc.items || []).reduce((a, it) => a + Number(it.amount || 0), 0);
-  res.json({ success: true, item: doc, uniformPaid, totalAmount });
+  const otherIssuances = await UniformIssuance.find(branchFilter(req, {
+    _id: { $ne: doc._id }, student: doc.student?._id || doc.student,
+    academicYear: doc.academicYear?._id || doc.academicYear, term: doc.term, status: { $ne: 'RETURNED' },
+  })).select('items.amount');
+  const allocatedElsewhere = otherIssuances.reduce((sum, receipt) => sum + receipt.items.reduce((lineSum, line) => lineSum + Number(line.amount || 0), 0), 0);
+  res.json({
+    success: true,
+    item: doc,
+    uniformPaid,
+    totalAmount,
+    availableForReceipt: Math.max(0, uniformPaid - allocatedElsewhere),
+    remainingPaid: Math.max(0, uniformPaid - allocatedElsewhere - totalAmount),
+  });
 });
 
 export const updateIssuance = asyncHandler(async (req, res) => {
@@ -474,34 +492,50 @@ export const updateIssuance = asyncHandler(async (req, res) => {
     { $group: { _id: null, total: { $sum: '$amount' } } },
   ]);
   const uniformPaid = paidAgg[0]?.total || 0;
+  const allOtherIssuances = await UniformIssuance.find(branchFilter(req, {
+    _id: { $ne: doc._id }, student: student._id, academicYear: doc.academicYear,
+    term: termName, status: { $ne: 'RETURNED' },
+  })).select('items.amount');
+  const allocatedElsewhere = allOtherIssuances.reduce((sum, receipt) => sum + receipt.items.reduce((lineSum, line) => lineSum + Number(line.amount || 0), 0), 0);
+  const availableForReceipt = Math.max(0, uniformPaid - allocatedElsewhere);
 
-  // restore old stock
+  const previousQty = new Map();
   for (const old of doc.items || []) {
-    const item = await UniformItem.findOne(branchFilter(req, { _id: old.uniformItem }));
-    if (item) {
-      item.quantityIssued = Math.max(0, (item.quantityIssued || 0) - Number(old.quantity || 0));
-      await item.save();
-    }
+    const key = String(old.uniformItem);
+    previousQty.set(key, (previousQty.get(key) || 0) + Number(old.quantity || 0));
   }
 
-  const lineItems = [];
+  const updatedQuantities = new Map();
   for (const line of items) {
     if (!mongoose.isValidObjectId(line?.uniformItem)) throw new ApiError(400, 'Invalid uniform item identifier');
     const quantity = Number(line.quantity);
     if (!Number.isInteger(quantity) || quantity <= 0) throw new ApiError(400, 'Uniform quantity must be a positive whole number');
-    const item = await UniformItem.findOne(branchFilter(req, { _id: line.uniformItem, status: 'ACTIVE' }));
+    const key = String(line.uniformItem);
+    updatedQuantities.set(key, (updatedQuantities.get(key) || 0) + quantity);
+  }
+
+  const lineItems = [];
+  for (const [uniformItemId, quantity] of updatedQuantities) {
+    const item = await UniformItem.findOne(branchFilter(req, { _id: uniformItemId, status: 'ACTIVE' }));
     if (!item) throw new ApiError(404, 'Uniform item not found');
-    if (quantity > item.quantityRemaining) {
-      throw new ApiError(400, `Insufficient stock for ${item.name} (${item.size}): available ${item.quantityRemaining}`);
+    const availableIncludingCurrent = item.quantityRemaining + (previousQty.get(String(item._id)) || 0);
+    if (quantity > availableIncludingCurrent) {
+      throw new ApiError(400, `Insufficient stock for ${item.name} (${item.size}): available ${availableIncludingCurrent}`);
     }
     lineItems.push({ uniformItem: item._id, name: item.name, size: item.size, gender: item.gender, quantity, amount: item.price * quantity, _item: item });
   }
 
   const totalAmount = lineItems.reduce((a, it) => a + it.amount, 0);
-  if (totalAmount > uniformPaid) throw new ApiError(400, `Uniform items total (${totalAmount.toLocaleString()} RWF) cannot exceed uniform amount paid (${uniformPaid.toLocaleString()} RWF)`);
+  if (totalAmount !== availableForReceipt) throw new ApiError(400, `Receipt total must match the available uniform payment (${availableForReceipt.toLocaleString()} RWF)`);
 
-  for (const line of lineItems) {
-    await stockTx({ uniformItem: line._item, type: 'ISSUED', quantity: line.quantity, reason: `Issued to ${student.studentId} (edited)` }, req);
+  const nextQty = new Map(lineItems.map((line) => [String(line._item._id), line.quantity]));
+  const stockIds = new Set([...previousQty.keys(), ...nextQty.keys()]);
+  for (const id of stockIds) {
+    const item = await UniformItem.findOne(branchFilter(req, { _id: id }));
+    if (!item) continue;
+    const difference = (nextQty.get(id) || 0) - (previousQty.get(id) || 0);
+    if (difference > 0) await stockTx({ uniformItem: item, type: 'ISSUED', quantity: difference, reason: `Uniform receipt ${doc._id} edited` }, req);
+    if (difference < 0) await stockTx({ uniformItem: item, type: 'RETURNED', quantity: Math.abs(difference), reason: `Uniform receipt ${doc._id} edited` }, req);
   }
 
   doc.items = lineItems.map(({ _item, ...rest }) => rest);
@@ -523,5 +557,5 @@ export const updateIssuance = asyncHandler(async (req, res) => {
     .populate({ path: 'student', select: 'studentId firstName lastName class', populate: { path: 'class', select: 'name' } })
     .populate('academicYear', 'name')
     .populate('issuedBy', 'fullName username');
-  res.json({ success: true, item: populated, uniformPaid, totalAmount });
+  res.json({ success: true, item: populated, uniformPaid, totalAmount, availableForReceipt });
 });

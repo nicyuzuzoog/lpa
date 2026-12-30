@@ -262,6 +262,30 @@ input[type='number'] {
     background: white;
     color: black;
   }
+  body:has(.uniform-receipt) {
+    min-width: 0 !important;
+    width: 80mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body:has(.uniform-receipt) #root,
+  body:has(.uniform-receipt) #root > * {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .uniform-receipt {
+    width: 72mm !important;
+    max-width: 72mm !important;
+    margin: 0 auto !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 2mm !important;
+    font-size: 9px !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
 }
 
 /* ------------------------------------------------------------------ */

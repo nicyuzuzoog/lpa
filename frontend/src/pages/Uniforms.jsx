@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { get, post, put } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
@@ -67,6 +67,8 @@ function StudentPicker({ value, onChange }) {
 }
 
 export default function Uniforms() {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { can } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState('stock');
@@ -81,6 +83,10 @@ export default function Uniforms() {
   const [stockForm, setStockForm] = useState({ type: 'RECEIVED', quantity: '', reason: '' });
   const [issueStudent, setIssueStudent] = useState('');
   const [issueItems, setIssueItems] = useState([]);
+  const [issueBalance, setIssueBalance] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [editingStudent, setEditingStudent] = useState(null);
+  const [itemToAdd, setItemToAdd] = useState('');
   const [saving, setSaving] = useState(false);
 
   const loadStock = useCallback(async () => {
@@ -120,10 +126,51 @@ export default function Uniforms() {
   }, [tab, loadStock, loadDistribution, loadIssuances]);
 
   const openIssue = () => {
+    setEditingId(null);
+    setEditingStudent(null);
     setIssueStudent('');
-    setIssueItems(items.map((i) => ({ _id: i._id, name: i.name, size: i.size, gender: i.gender, remaining: i.quantityRemaining, qty: 0 })));
+    setIssueBalance(null);
+    setItemToAdd('');
+    setIssueItems(items.filter((i) => i.status === 'ACTIVE').map((i) => ({ _id: i._id, name: i.name, size: i.size, gender: i.gender, price: i.price, remaining: i.quantityRemaining, qty: 0 })));
     setModal('issue');
   };
+
+  const openEditIssue = async (id) => {
+    setSaving(true);
+    try {
+      const data = await get(`/uniforms/issuances/${id}`);
+      const issuance = data.item;
+      const qtyById = new Map((issuance.items || []).map((line) => [String(line.uniformItem), Number(line.quantity || 0)]));
+      setEditingId(id);
+      setEditingStudent(issuance.student);
+      setIssueStudent(issuance.student?._id || '');
+      setIssueBalance({ paid: data.uniformPaid, issuedValue: Math.max(0, data.uniformPaid - data.availableForReceipt), availableForReceipt: data.availableForReceipt });
+      setIssueItems(items.filter((i) => i.status === 'ACTIVE' || qtyById.has(String(i._id))).map((i) => ({
+        _id: i._id, name: i.name, size: i.size, gender: i.gender, price: i.price,
+        remaining: i.quantityRemaining + (qtyById.get(String(i._id)) || 0), qty: qtyById.get(String(i._id)) || 0,
+      })));
+      setItemToAdd('');
+      setModal('issue');
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  useEffect(() => {
+    if (modal !== 'issue' || !issueStudent || editingId) return;
+    get(`/uniforms/student-balance/${issueStudent}`)
+      .then(setIssueBalance)
+      .catch((e) => { setIssueBalance(null); toast.error(e.message); });
+  }, [modal, issueStudent, editingId, toast]);
+
+  useEffect(() => {
+    const issuanceId = location.state?.editIssuance;
+    if (!issuanceId || loading) return;
+    navigate('/app/uniforms', { replace: true, state: null });
+    openEditIssue(issuanceId);
+  }, [location.state, loading]);
 
   const saveIssue = async (e) => {
     e.preventDefault();
@@ -134,16 +181,23 @@ export default function Uniforms() {
     if (badQty) return toast.error(`Enter a whole number quantity for ${badQty.name}`);
     const over = selected.find((i) => Number(i.qty) > i.remaining);
     if (over) return toast.error(`Only ${over.remaining} in stock for ${over.name}`);
+    const total = selected.reduce((sum, i) => sum + Number(i.qty) * Number(i.price), 0);
+    const available = Number(issueBalance?.availableForReceipt ?? 0);
+    if (total !== available) return toast.error(`Receipt items must total ${money(available)}. Current total: ${money(total)}.`);
     setSaving(true);
     try {
-      await post('/uniforms/issuances', {
+      const payload = {
         student: issueStudent,
         items: selected.map((i) => ({ uniformItem: i._id, quantity: Number(i.qty) })),
-      });
-      toast.success('Uniforms issued');
+      };
+      const saved = editingId
+        ? await put(`/uniforms/issuances/${editingId}`, payload)
+        : await post('/uniforms/issuances', payload);
+      toast.success(editingId ? 'Uniform receipt updated' : 'Uniform receipt created');
       setModal(null);
       loadStock();
       loadIssuances();
+      navigate(`/app/uniforms/issuances/${saved.item._id}/receipt`);
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -431,42 +485,60 @@ export default function Uniforms() {
       <Modal
         open={modal === 'issue'}
         onClose={() => setModal(null)}
-        title="Issue Uniforms to Student"
+        title={editingId ? 'Edit Uniform Receipt' : 'Create Uniform Receipt'}
         size="md"
         footer={
           <>
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
-            <Button onClick={saveIssue} disabled={saving}>{saving ? 'Issuing…' : 'Issue Uniforms'}</Button>
+            <Button onClick={saveIssue} disabled={saving || !issueBalance}>{saving ? 'Saving…' : editingId ? 'Save Receipt' : 'Create Receipt'}</Button>
           </>
         }
       >
         <form onSubmit={saveIssue} className="space-y-4">
           <Field label="Student" required>
-            <StudentPicker value={issueStudent} onChange={setIssueStudent} />
-          </Field>
-          <p className="text-sm font-medium text-gray-700 dark:text-gray-200">Items to distribute</p>
-          <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700 p-2">
-            {issueItems.map((i) => (
-              <div key={i._id} className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-800">
-                <div className="min-w-0">
-                  <p className="truncate text-sm text-gray-800 dark:text-gray-100">{i.name} <span className="text-xs text-gray-400 dark:text-gray-500">({i.size} · {i.gender})</span></p>
-                  <p className="text-xs text-gray-400 dark:text-gray-500">Stock: {i.remaining}</p>
-                </div>
-                <Input
-                  type="number"
-                  min="0"
-                  max={i.remaining}
-                  className="!w-20 text-right"
-                  value={i.qty}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (val > i.remaining) toast.error(`Only ${i.remaining} in stock for ${i.name}`);
-                    setIssueItems(issueItems.map((x) => (x._id === i._id ? { ...x, qty: e.target.value === '' ? 0 : val } : x)));
-                  }}
-                  placeholder="0"
-                />
+            {editingId && editingStudent ? (
+              <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800/50">
+                <span className="font-semibold">{editingStudent.firstName} {editingStudent.lastName}</span>
+                <span className="ml-2 text-xs text-gray-500">{editingStudent.studentId} · {editingStudent.class?.name}</span>
               </div>
-            ))}
+            ) : <StudentPicker value={issueStudent} onChange={setIssueStudent} />}
+          </Field>
+          {issueStudent && (
+            <div className="grid grid-cols-2 gap-2 rounded-xl border border-emerald-100 bg-emerald-50/70 p-3 text-sm dark:border-emerald-900/60 dark:bg-emerald-950/30">
+              <span className="text-gray-500 dark:text-gray-400">Uniform amount paid</span><strong className="text-right">{money(issueBalance?.paid || 0)}</strong>
+              <span className="text-gray-500 dark:text-gray-400">Already on receipts</span><strong className="text-right">{money(issueBalance?.issuedValue || 0)}</strong>
+              <span className="font-semibold text-emerald-800 dark:text-emerald-300">Available for this receipt</span><strong className="text-right text-emerald-800 dark:text-emerald-300">{money(issueBalance?.availableForReceipt || 0)}</strong>
+            </div>
+          )}
+          <div className="flex items-end gap-2">
+            <Field label="Uniform item" className="min-w-0 flex-1">
+              <Select value={itemToAdd} onChange={(e) => setItemToAdd(e.target.value)}>
+                <option value="">Select item to add</option>
+                {issueItems.filter((i) => i.remaining > Number(i.qty)).map((i) => <option key={i._id} value={i._id}>{i.name} ({i.size}) · {money(i.price)}</option>)}
+              </Select>
+            </Field>
+            <Button type="button" variant="secondary" disabled={!itemToAdd} onClick={() => {
+              setIssueItems((current) => current.map((i) => i._id === itemToAdd ? { ...i, qty: Number(i.qty) + 1 } : i));
+            }}><i className="bi bi-plus-lg" /> Add Item</Button>
+          </div>
+          <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700">
+            <div className="grid grid-cols-[1fr_4.5rem_5.5rem_2rem] gap-2 bg-gray-50 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400"><span>Receipt item</span><span className="text-right">Price</span><span className="text-right">Qty</span><span /></div>
+            <div className="max-h-56 divide-y divide-gray-100 overflow-y-auto dark:divide-gray-800">
+              {issueItems.filter((i) => Number(i.qty) > 0).map((i) => (
+                <div key={i._id} className="grid grid-cols-[1fr_4.5rem_5.5rem_2rem] items-center gap-2 px-3 py-2">
+                  <div className="min-w-0"><p className="truncate text-sm font-medium text-gray-800 dark:text-gray-100">{i.name}</p><p className="text-[11px] text-gray-500">{i.size} · Stock available: {i.remaining}</p></div>
+                  <span className="text-right text-xs">{money(i.price)}</span>
+                  <Input type="number" min="1" max={i.remaining} className="!px-2 !py-1 text-right" value={i.qty} onChange={(e) => {
+                    const val = e.target.value === '' ? 0 : Number(e.target.value);
+                    if (val > i.remaining) toast.error(`Only ${i.remaining} in stock for ${i.name}`);
+                    setIssueItems((current) => current.map((x) => x._id === i._id ? { ...x, qty: Math.min(val, x.remaining) } : x));
+                  }} />
+                  <button type="button" aria-label={`Remove ${i.name}`} className="text-gray-400 hover:text-red-600" onClick={() => setIssueItems((current) => current.map((x) => x._id === i._id ? { ...x, qty: 0 } : x))}><i className="bi bi-x-lg" /></button>
+                </div>
+              ))}
+              {!issueItems.some((i) => Number(i.qty) > 0) && <p className="px-3 py-4 text-center text-xs text-gray-500">Add uniform items to build this receipt.</p>}
+            </div>
+            <div className="flex justify-between border-t border-gray-200 bg-gray-50 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"><span className="font-semibold">Receipt total</span><strong className={issueItems.reduce((sum, i) => sum + Number(i.qty) * Number(i.price), 0) === Number(issueBalance?.availableForReceipt || 0) ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}>{money(issueItems.reduce((sum, i) => sum + Number(i.qty) * Number(i.price), 0))}</strong></div>
           </div>
         </form>
       </Modal>

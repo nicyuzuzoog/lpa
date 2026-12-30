@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { get } from '../services/api.js';
 import { useToast } from '../context/ToastContext.jsx';
 import { money, formatDate, feeTypeLabel, paymentMethodLabel } from '../utils/format.js';
@@ -219,6 +220,18 @@ export default function Reports() {
                 ]}
                 rows={storage.uniforms.stock || []}
                 emptyTitle="No uniform stock"
+              />
+              <h2 className="mb-2 mt-6 text-sm font-semibold text-gray-700 dark:text-gray-200">Students who received uniforms</h2>
+              <Table
+                columns={[
+                  { key: 'student', label: 'Student', render: (r) => <div><span className="font-medium text-gray-900 dark:text-gray-100">{r.student?.firstName} {r.student?.lastName}</span><span className="ml-2 text-xs text-gray-500">{r.student?.studentId}</span><p className="text-[11px] text-gray-400">{r.student?.class?.name || '—'} · {r.academicYear?.name || '—'} · {r.term}</p></div> },
+                  { key: 'items', label: 'Items received', render: (r) => <div className="flex max-w-xl flex-wrap gap-1">{(r.items || []).map((item, index) => <Badge key={`${item.uniformItem}-${index}`} className="bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-300">{item.name} ({item.size}) × {item.quantity}</Badge>)}</div> },
+                  { key: 'total', label: 'Receipt total', className: 'text-right font-semibold', render: (r) => money(r.total) },
+                  { key: 'date', label: 'Date', render: (r) => formatDate(r.date) },
+                  { key: 'receipt', label: '', className: 'text-right', render: (r) => <Link className="font-medium text-green-700 hover:underline" to={`/app/uniforms/issuances/${r._id}/receipt`}>View receipt</Link> },
+                ]}
+                rows={storage.uniforms.receipts || []}
+                emptyTitle="No uniform receipts yet"
               />
               <div className="mt-3 flex justify-end gap-2">
                 <Button variant="secondary" onClick={() => { const e = exportCols([{ key: 'studentId', label: 'Student ID' }, { key: 'name', label: 'Student' }, { key: 'total', label: 'Paid', format: moneyFormat }, { key: 'count', label: 'Payments' }]); exportPdf({ ...e, rows: storage.uniforms.payments || [], fileName: 'uniform-report' }); }}>PDF</Button>

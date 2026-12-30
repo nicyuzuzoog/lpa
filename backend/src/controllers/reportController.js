@@ -3,6 +3,7 @@ import Payment from '../models/Payment.js';
 import Student from '../models/Student.js';
 import FeeStructure from '../models/FeeStructure.js';
 import UniformItem from '../models/UniformItem.js';
+import UniformIssuance from '../models/UniformIssuance.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import ApiError from '../utils/ApiError.js';
 import { batchFeeSummaries, getStudentFeeSummary } from '../services/feeService.js';
@@ -174,12 +175,36 @@ export const uniformReport = asyncHandler(async (req, res) => {
     { $sort: { name: 1 } },
   ]);
 
-  const stock = await UniformItem.find(branchFilter(req, { status: 'ACTIVE' })).sort({ name: 1, size: 1 });
+  const [stock, receipts] = await Promise.all([
+    UniformItem.find(branchFilter(req, { status: 'ACTIVE' })).sort({ name: 1, size: 1 }),
+    UniformIssuance.find(branchFilter(req, {
+      ...(year ? { academicYear: year._id } : {}),
+      ...(term ? { term } : {}),
+      ...(req.query.student ? { student: req.query.student } : {}),
+      status: { $ne: 'RETURNED' },
+    }))
+      .populate({ path: 'student', select: 'studentId firstName lastName class', populate: { path: 'class', select: 'name' } })
+      .populate('academicYear', 'name')
+      .populate('issuedBy', 'fullName username')
+      .sort('-createdAt'),
+  ]);
+  const distributions = receipts.map((receipt) => ({
+    _id: receipt._id,
+    student: receipt.student,
+    academicYear: receipt.academicYear,
+    term: receipt.term,
+    date: receipt.createdAt,
+    status: receipt.status,
+    issuedBy: receipt.issuedBy,
+    items: receipt.items,
+    total: (receipt.items || []).reduce((sum, item) => sum + Number(item.amount || 0), 0),
+  }));
   const collected = uniformPayments.reduce((a, r) => a + r.total, 0);
 
   res.json({
     success: true,
     payments: uniformPayments,
+    receipts: distributions,
     stock,
     totals: {
       collected,
