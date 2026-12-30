@@ -225,7 +225,7 @@ export default function Reports() {
               <Table
                 columns={[
                   { key: 'student', label: 'Student', render: (r) => <div><span className="font-medium text-gray-900 dark:text-gray-100">{r.student?.firstName} {r.student?.lastName}</span><span className="ml-2 text-xs text-gray-500">{r.student?.studentId}</span><p className="text-[11px] text-gray-400">{r.student?.class?.name || '—'} · {r.academicYear?.name || '—'} · {r.term}</p></div> },
-                  { key: 'items', label: 'Items received', render: (r) => <div className="flex max-w-xl flex-wrap gap-1">{(r.items || []).map((item, index) => <Badge key={`${item.uniformItem}-${index}`} className="bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-300">{item.name} ({item.size}) × {item.quantity}</Badge>)}</div> },
+                  { key: 'items', label: 'Items received', render: (r) => <div className="flex max-w-xl flex-wrap gap-1">{(r.items || []).map((item, index) => <Badge key={`${item.uniformItem || item.name}-${index}`} className="bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-300">{item.name}{item.size ? ` (${item.size})` : ''} × {item.quantity} · {money(item.amount)}</Badge>)}</div> },
                   { key: 'total', label: 'Receipt total', className: 'text-right font-semibold', render: (r) => money(r.total) },
                   { key: 'date', label: 'Date', render: (r) => formatDate(r.date) },
                   { key: 'receipt', label: '', className: 'text-right', render: (r) => <Link className="font-medium text-green-700 hover:underline" to={`/app/uniforms/issuances/${r._id}/receipt`}>View receipt</Link> },

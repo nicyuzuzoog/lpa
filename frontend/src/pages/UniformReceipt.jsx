@@ -81,7 +81,7 @@ export default function UniformReceipt() {
           </tr></thead>
           <tbody>{items.map((line, index) => {
             const quantity = Number(line.quantity || 0);
-            const unitPrice = quantity ? Number(line.amount || 0) / quantity : 0;
+            const unitPrice = Number(line.unitPrice ?? (quantity ? Number(line.amount || 0) / quantity : 0));
             return <tr key={`${line.uniformItem}-${index}`} className="border-b border-gray-100">
               <td className="py-1.5 pr-1 font-semibold">{line.name}</td><td className="px-1 py-1.5 text-gray-600">{line.size || '—'}</td><td className="px-1 py-1.5 text-right">{quantity}</td><td className="px-1 py-1.5 text-right">{money(unitPrice, false)}</td><td className="py-1.5 pl-1 text-right font-semibold">{money(line.amount, false)}</td>
             </tr>;
@@ -97,8 +97,8 @@ export default function UniformReceipt() {
         {receipt.notes && <p className="mt-2 text-[9px] text-gray-600"><strong>Note:</strong> {receipt.notes}</p>}
 
         <section className="mt-5 grid grid-cols-2 gap-5 text-[9px]">
-          <div className="border-t border-gray-400 pt-1.5"><p className="font-semibold">Prepared by</p><p className="text-gray-500">Accountant · Signature / stamp</p><div className="h-5" /></div>
-          <div className="border-t border-gray-400 pt-1.5"><p className="font-semibold text-emerald-800">Approved</p><p className="text-gray-500">Authorized signature / stamp</p><div className="h-5" /></div>
+          <div className="border-t border-gray-400 pt-1.5"><p className="font-semibold">Approved by</p><p className="text-gray-500">Accountant / authorized signature</p><div className="h-5" /></div>
+          <div className="border-t border-gray-400 pt-1.5"><p className="font-semibold text-emerald-800">Received by</p><p className="text-gray-500">Student / supplier acknowledgment</p><div className="h-5" /></div>
         </section>
         <footer className="mt-3 border-t border-dashed border-gray-300 pt-2 text-center text-[8px] text-gray-500">This receipt authorizes the listed items only. Supplier: please verify the receipt number and retain this copy.</footer>
       </article>

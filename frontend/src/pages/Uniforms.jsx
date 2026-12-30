@@ -86,7 +86,6 @@ export default function Uniforms() {
   const [issueBalance, setIssueBalance] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editingStudent, setEditingStudent] = useState(null);
-  const [itemToAdd, setItemToAdd] = useState('');
   const [saving, setSaving] = useState(false);
 
   const loadStock = useCallback(async () => {
@@ -130,8 +129,7 @@ export default function Uniforms() {
     setEditingStudent(null);
     setIssueStudent('');
     setIssueBalance(null);
-    setItemToAdd('');
-    setIssueItems(items.filter((i) => i.status === 'ACTIVE').map((i) => ({ _id: i._id, name: i.name, size: i.size, gender: i.gender, price: i.price, remaining: i.quantityRemaining, qty: 0 })));
+    setIssueItems([{ name: '', size: '', unitPrice: '', qty: 1 }]);
     setModal('issue');
   };
 
@@ -140,16 +138,15 @@ export default function Uniforms() {
     try {
       const data = await get(`/uniforms/issuances/${id}`);
       const issuance = data.item;
-      const qtyById = new Map((issuance.items || []).map((line) => [String(line.uniformItem), Number(line.quantity || 0)]));
       setEditingId(id);
       setEditingStudent(issuance.student);
       setIssueStudent(issuance.student?._id || '');
-      setIssueBalance({ paid: data.uniformPaid, issuedValue: Math.max(0, data.uniformPaid - data.availableForReceipt), availableForReceipt: data.availableForReceipt });
-      setIssueItems(items.filter((i) => i.status === 'ACTIVE' || qtyById.has(String(i._id))).map((i) => ({
-        _id: i._id, name: i.name, size: i.size, gender: i.gender, price: i.price,
-        remaining: i.quantityRemaining + (qtyById.get(String(i._id)) || 0), qty: qtyById.get(String(i._id)) || 0,
+      setIssueBalance({ paid: data.uniformPaid, issuedValue: Math.max(0, data.uniformPaid - data.availableForReceipt), availableForReceipt: data.availableForReceipt, term: issuance.term });
+      setIssueItems((issuance.items || []).map((line) => ({
+        name: line.name || '', size: line.size || '',
+        unitPrice: line.unitPrice ?? (Number(line.amount || 0) / Math.max(1, Number(line.quantity || 1))),
+        qty: Number(line.quantity || 1),
       })));
-      setItemToAdd('');
       setModal('issue');
     } catch (e) {
       toast.error(e.message);
@@ -177,25 +174,27 @@ export default function Uniforms() {
     if (!issueStudent) return toast.error('Select a student');
     const selected = issueItems.filter((i) => Number(i.qty) > 0);
     if (!selected.length) return toast.error('Select at least one item');
+    const badItem = selected.find((i) => !String(i.name || '').trim());
+    if (badItem) return toast.error('Enter a name for every receipt item');
     const badQty = selected.find((i) => !isIntInRange(i.qty, 1));
     if (badQty) return toast.error(`Enter a whole number quantity for ${badQty.name}`);
-    const over = selected.find((i) => Number(i.qty) > i.remaining);
-    if (over) return toast.error(`Only ${over.remaining} in stock for ${over.name}`);
-    const total = selected.reduce((sum, i) => sum + Number(i.qty) * Number(i.price), 0);
+    const badPrice = selected.find((i) => !isIntInRange(i.unitPrice, 1));
+    if (badPrice) return toast.error(`Enter a valid whole-number price for ${badPrice.name}`);
+    const total = selected.reduce((sum, i) => sum + Number(i.qty) * Number(i.unitPrice), 0);
     const available = Number(issueBalance?.availableForReceipt ?? 0);
     if (total !== available) return toast.error(`Receipt items must total ${money(available)}. Current total: ${money(total)}.`);
     setSaving(true);
     try {
       const payload = {
         student: issueStudent,
-        items: selected.map((i) => ({ uniformItem: i._id, quantity: Number(i.qty) })),
+        term: issueBalance?.term,
+        items: selected.map((i) => ({ name: String(i.name).trim(), size: String(i.size || '').trim(), quantity: Number(i.qty), unitPrice: Number(i.unitPrice) })),
       };
       const saved = editingId
         ? await put(`/uniforms/issuances/${editingId}`, payload)
         : await post('/uniforms/issuances', payload);
       toast.success(editingId ? 'Uniform receipt updated' : 'Uniform receipt created');
       setModal(null);
-      loadStock();
       loadIssuances();
       navigate(`/app/uniforms/issuances/${saved.item._id}/receipt`);
     } catch (err) {
@@ -484,11 +483,11 @@ export default function Uniforms() {
         open={modal === 'issue'}
         onClose={() => setModal(null)}
         title={editingId ? 'Edit Uniform Receipt' : 'Create Uniform Receipt'}
-        size="md"
+        size="lg"
         footer={
           <>
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
-            <Button onClick={saveIssue} disabled={saving || !issueBalance}>{saving ? 'Saving…' : editingId ? 'Save Receipt' : 'Create Receipt'}</Button>
+            <Button onClick={saveIssue} disabled={saving || !issueBalance}>{saving ? 'Saving…' : editingId ? 'Save Receipt' : 'Approve & Create Receipt'}</Button>
           </>
         }
       >
@@ -508,35 +507,26 @@ export default function Uniforms() {
               <span className="font-semibold text-emerald-800 dark:text-emerald-300">Available for this receipt</span><strong className="text-right text-emerald-800 dark:text-emerald-300">{money(issueBalance?.availableForReceipt || 0)}</strong>
             </div>
           )}
-          <div className="flex items-end gap-2">
-            <Field label="Uniform item" className="min-w-0 flex-1">
-              <Select value={itemToAdd} onChange={(e) => setItemToAdd(e.target.value)}>
-                <option value="">Select item to add</option>
-                {issueItems.filter((i) => i.remaining > Number(i.qty)).map((i) => <option key={i._id} value={i._id}>{i.name} ({i.size}) · {money(i.price)}</option>)}
-              </Select>
-            </Field>
-            <Button type="button" variant="secondary" disabled={!itemToAdd} onClick={() => {
-              setIssueItems((current) => current.map((i) => i._id === itemToAdd ? { ...i, qty: Number(i.qty) + 1 } : i));
-            }}><i className="bi bi-plus-lg" /> Add Item</Button>
+          <div className="flex items-center justify-between gap-3">
+            <div><h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">Items supplied</h3><p className="text-xs text-gray-500">Enter exactly what the student received and the supplier price.</p></div>
+            <Button type="button" variant="secondary" onClick={() => setIssueItems((current) => [...current, { name: '', size: '', unitPrice: '', qty: 1 }])}><i className="bi bi-plus-lg" /> Add Item</Button>
           </div>
           <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700">
-            <div className="grid grid-cols-[1fr_4.5rem_5.5rem_2rem] gap-2 bg-gray-50 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400"><span>Receipt item</span><span className="text-right">Price</span><span className="text-right">Qty</span><span /></div>
+            <div className="hidden sm:grid sm:grid-cols-[minmax(0,1.3fr)_minmax(0,.7fr)_6rem_4rem_5rem_2rem] gap-2 bg-gray-50 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400"><span>Item</span><span>Size / note</span><span className="text-right">Unit price</span><span className="text-right">Qty</span><span className="text-right">Amount</span><span /></div>
             <div className="max-h-56 divide-y divide-gray-100 overflow-y-auto dark:divide-gray-800">
-              {issueItems.filter((i) => Number(i.qty) > 0).map((i) => (
-                <div key={i._id} className="grid grid-cols-[1fr_4.5rem_5.5rem_2rem] items-center gap-2 px-3 py-2">
-                  <div className="min-w-0"><p className="truncate text-sm font-medium text-gray-800 dark:text-gray-100">{i.name}</p><p className="text-[11px] text-gray-500">{i.size} · Stock available: {i.remaining}</p></div>
-                  <span className="text-right text-xs">{money(i.price)}</span>
-                  <Input type="number" min="1" max={i.remaining} className="!px-2 !py-1 text-right" value={i.qty} onChange={(e) => {
-                    const val = e.target.value === '' ? 0 : Number(e.target.value);
-                    if (val > i.remaining) toast.error(`Only ${i.remaining} in stock for ${i.name}`);
-                    setIssueItems((current) => current.map((x) => x._id === i._id ? { ...x, qty: Math.min(val, x.remaining) } : x));
-                  }} />
-                  <button type="button" aria-label={`Remove ${i.name}`} className="text-gray-400 hover:text-red-600" onClick={() => setIssueItems((current) => current.map((x) => x._id === i._id ? { ...x, qty: 0 } : x))}><i className="bi bi-x-lg" /></button>
+              {issueItems.map((i, index) => (
+                <div key={index} className="grid grid-cols-2 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,.7fr)_6rem_4rem_5rem_2rem] items-center gap-2 px-3 py-2">
+                  <Input aria-label="Uniform item name" value={i.name} placeholder="e.g. Skirt" className="!px-2 !py-1" onChange={(e) => setIssueItems((current) => current.map((x, n) => n === index ? { ...x, name: e.target.value } : x))} />
+                  <Input aria-label="Size or note" value={i.size} placeholder="Optional" className="!px-2 !py-1" onChange={(e) => setIssueItems((current) => current.map((x, n) => n === index ? { ...x, size: e.target.value } : x))} />
+                  <Input aria-label="Unit price" type="number" min="1" value={i.unitPrice} className="!px-2 !py-1 text-right" onChange={(e) => setIssueItems((current) => current.map((x, n) => n === index ? { ...x, unitPrice: e.target.value } : x))} />
+                  <Input aria-label="Quantity" type="number" min="1" value={i.qty} className="!px-2 !py-1 text-right" onChange={(e) => setIssueItems((current) => current.map((x, n) => n === index ? { ...x, qty: e.target.value } : x))} />
+                  <span className="text-right text-xs font-medium">{money((Number(i.qty) || 0) * (Number(i.unitPrice) || 0))}</span>
+                  <button type="button" aria-label={`Remove ${i.name || 'item'}`} className="text-gray-400 hover:text-red-600" onClick={() => setIssueItems((current) => current.filter((_, n) => n !== index))}><i className="bi bi-x-lg" /></button>
                 </div>
               ))}
-              {!issueItems.some((i) => Number(i.qty) > 0) && <p className="px-3 py-4 text-center text-xs text-gray-500">Add uniform items to build this receipt.</p>}
+              {!issueItems.length && <p className="px-3 py-4 text-center text-xs text-gray-500">Add item to build this receipt.</p>}
             </div>
-            <div className="flex justify-between border-t border-gray-200 bg-gray-50 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"><span className="font-semibold">Receipt total</span><strong className={issueItems.reduce((sum, i) => sum + Number(i.qty) * Number(i.price), 0) === Number(issueBalance?.availableForReceipt || 0) ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}>{money(issueItems.reduce((sum, i) => sum + Number(i.qty) * Number(i.price), 0))}</strong></div>
+            <div className="flex justify-between border-t border-gray-200 bg-gray-50 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"><span className="font-semibold">Receipt total</span><strong className={issueItems.reduce((sum, i) => sum + Number(i.qty) * Number(i.unitPrice), 0) === Number(issueBalance?.availableForReceipt || 0) ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}>{money(issueItems.reduce((sum, i) => sum + Number(i.qty) * Number(i.unitPrice), 0))}</strong></div>
           </div>
         </form>
       </Modal>

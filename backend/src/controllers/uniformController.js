@@ -173,31 +173,38 @@ export const issueToStudent = asyncHandler(async (req, res) => {
   if (!studentRef || !Array.isArray(items) || !items.length) throw new ApiError(400, 'Student and at least one item are required');
   if (!mongoose.isValidObjectId(studentRef)) throw new ApiError(400, 'Invalid student identifier');
 
-  const student = await Student.findOne(branchFilter(req, { _id: studentRef })).populate('class', 'name').populate('academicYear', 'name');
+  const student = await Student.findOne(branchFilter(req, { _id: studentRef })).populate('class', 'name').populate('academicYear', 'name terms');
   if (!student) throw new ApiError(404, 'This student does not exist');
   if (!student.academicYear) throw new ApiError(400, 'This student has no valid academic year');
 
   const yearId = academicYear || student.academicYear._id;
-  const termName = term || student.term || req.body.term;
+  const activeTerm = student.academicYear.terms?.find((item) => item.status === 'ACTIVE')?.name;
+  const termName = term || activeTerm || student.term || req.body.term;
   if (!termName) throw new ApiError(400, 'Term is required');
   if (String(yearId) !== String(student.academicYear._id)) {
     throw new ApiError(400, 'Uniform issuance must match the student academic year');
   }
+  if (!(student.academicYear.terms || []).some((item) => item.name === termName)) {
+    throw new ApiError(400, 'Term does not belong to the student academic year');
+  }
 
-  const lineItems = [];
-  const quantities = new Map();
-  for (const line of items) {
-    if (!mongoose.isValidObjectId(line?.uniformItem)) throw new ApiError(400, 'Invalid uniform item identifier');
-    const quantity = Number(line.quantity);
-    if (!Number.isInteger(quantity) || quantity <= 0) throw new ApiError(400, 'Uniform quantity must be a positive whole number');
-    quantities.set(String(line.uniformItem), (quantities.get(String(line.uniformItem)) || 0) + quantity);
-  }
-  for (const [uniformItemId, qty] of quantities) {
-    const item = await UniformItem.findOne(branchFilter(req, { _id: uniformItemId, status: 'ACTIVE' }));
-    if (!item) throw new ApiError(404, 'Uniform item not found');
-    // stock check skipped for now
-    lineItems.push({ uniformItem: item._id, name: item.name, size: item.size, gender: item.gender, quantity: qty, amount: item.price * qty, _item: item });
-  }
+  const lineItems = items.map((line) => {
+    const name = String(line?.name || '').trim();
+    const quantity = Number(line?.quantity ?? 1);
+    const unitPrice = Number(line?.unitPrice ?? line?.price);
+    if (!name) throw new ApiError(400, 'Enter a name for every uniform receipt item');
+    if (!Number.isInteger(quantity) || quantity <= 0) throw new ApiError(400, `Quantity for ${name} must be a positive whole number`);
+    if (!Number.isInteger(unitPrice) || unitPrice <= 0) throw new ApiError(400, `Enter a valid whole-number price for ${name}`);
+    return {
+      uniformItem: mongoose.isValidObjectId(line?.uniformItem) ? line.uniformItem : null,
+      name,
+      size: String(line?.size || '').trim(),
+      gender: String(line?.gender || '').trim(),
+      quantity,
+      unitPrice,
+      amount: quantity * unitPrice,
+    };
+  });
 
   const totalAmount = lineItems.reduce((a, it) => a + it.amount, 0);
   const paidAgg = await Payment.aggregate([
@@ -214,13 +221,11 @@ export const issueToStudent = asyncHandler(async (req, res) => {
     throw new ApiError(400, `Receipt total must match the available uniform payment (${availableForReceipt.toLocaleString()} RWF)`);
   }
 
-  // stock movement intentionally skipped for now
-
   const doc = await UniformIssuance.create(withBranch(req, {
     student: student._id,
     academicYear: yearId,
     term: termName,
-    items: lineItems.map(({ _item, ...rest }) => rest),
+    items: lineItems,
     notes: notes || '',
     issuedBy: req.user._id,
   }));
@@ -231,7 +236,7 @@ export const issueToStudent = asyncHandler(async (req, res) => {
     module: 'UNIFORMS',
     recordId: doc._id,
     recordLabel: `${student.studentId} - ${student.firstName} ${student.lastName}`,
-    newValue: { items: lineItems.map((l) => `${l.name} (${l.size}) x${l.quantity}`) },
+    newValue: { items: lineItems.map((l) => `${l.name}${l.size ? ` (${l.size})` : ''} x${l.quantity} @ ${l.unitPrice}`), totalAmount },
   }));
 
   await notify(withBranch(req, {
@@ -336,7 +341,7 @@ export const studentUniformBalance = asyncHandler(async (req, res) => {
   if (!student.academicYear) throw new ApiError(400, 'This student has no valid academic year');
 
   const academicYearId = student.academicYear?._id || student.academicYear;
-  const term = req.query.term || student.term;
+  const term = req.query.term || student.academicYear.terms?.find((item) => item.status === 'ACTIVE')?.name || student.term;
   if (term && !(student.academicYear.terms || []).some((item) => item.name === term)) {
     throw new ApiError(400, 'Term does not belong to the student academic year');
   }
@@ -488,10 +493,13 @@ export const updateIssuance = asyncHandler(async (req, res) => {
   const { items, notes, term } = req.body;
   if (!Array.isArray(items) || !items.length) throw new ApiError(400, 'At least one uniform item is required');
 
-  const student = await Student.findOne(branchFilter(req, { _id: doc.student })).populate('academicYear', 'name');
+  const student = await Student.findOne(branchFilter(req, { _id: doc.student })).populate('academicYear', 'name terms');
   if (!student) throw new ApiError(404, 'Student not found');
 
   const termName = term || doc.term;
+  if (!(student.academicYear?.terms || []).some((item) => item.name === termName)) {
+    throw new ApiError(400, 'Term does not belong to the student academic year');
+  }
   const paidAgg = await Payment.aggregate([
     { $match: branchFilter(req, { student: student._id, academicYear: doc.academicYear, term: termName, feeType: 'UNIFORM', status: 'ACTIVE' }) },
     { $group: { _id: null, total: { $sum: '$amount' } } },
@@ -504,46 +512,29 @@ export const updateIssuance = asyncHandler(async (req, res) => {
   const allocatedElsewhere = allOtherIssuances.reduce((sum, receipt) => sum + receipt.items.reduce((lineSum, line) => lineSum + Number(line.amount || 0), 0), 0);
   const availableForReceipt = Math.max(0, uniformPaid - allocatedElsewhere);
 
-  const previousQty = new Map();
-  for (const old of doc.items || []) {
-    const key = String(old.uniformItem);
-    previousQty.set(key, (previousQty.get(key) || 0) + Number(old.quantity || 0));
-  }
-
-  const updatedQuantities = new Map();
-  for (const line of items) {
-    if (!mongoose.isValidObjectId(line?.uniformItem)) throw new ApiError(400, 'Invalid uniform item identifier');
-    const quantity = Number(line.quantity);
-    if (!Number.isInteger(quantity) || quantity <= 0) throw new ApiError(400, 'Uniform quantity must be a positive whole number');
-    const key = String(line.uniformItem);
-    updatedQuantities.set(key, (updatedQuantities.get(key) || 0) + quantity);
-  }
-
-  const lineItems = [];
-  for (const [uniformItemId, quantity] of updatedQuantities) {
-    const item = await UniformItem.findOne(branchFilter(req, { _id: uniformItemId, status: 'ACTIVE' }));
-    if (!item) throw new ApiError(404, 'Uniform item not found');
-    const availableIncludingCurrent = item.quantityRemaining + (previousQty.get(String(item._id)) || 0);
-    if (quantity > availableIncludingCurrent) {
-      throw new ApiError(400, `Insufficient stock for ${item.name} (${item.size}): available ${availableIncludingCurrent}`);
-    }
-    lineItems.push({ uniformItem: item._id, name: item.name, size: item.size, gender: item.gender, quantity, amount: item.price * quantity, _item: item });
-  }
+  const lineItems = items.map((line) => {
+    const name = String(line?.name || '').trim();
+    const quantity = Number(line?.quantity ?? 1);
+    const legacyUnitPrice = Number(line?.amount) / quantity;
+    const unitPrice = Number(line?.unitPrice ?? line?.price ?? legacyUnitPrice);
+    if (!name) throw new ApiError(400, 'Enter a name for every uniform receipt item');
+    if (!Number.isInteger(quantity) || quantity <= 0) throw new ApiError(400, `Quantity for ${name} must be a positive whole number`);
+    if (!Number.isInteger(unitPrice) || unitPrice <= 0) throw new ApiError(400, `Enter a valid whole-number price for ${name}`);
+    return {
+      uniformItem: mongoose.isValidObjectId(line?.uniformItem) ? line.uniformItem : null,
+      name,
+      size: String(line?.size || '').trim(),
+      gender: String(line?.gender || '').trim(),
+      quantity,
+      unitPrice,
+      amount: quantity * unitPrice,
+    };
+  });
 
   const totalAmount = lineItems.reduce((a, it) => a + it.amount, 0);
   if (totalAmount !== availableForReceipt) throw new ApiError(400, `Receipt total must match the available uniform payment (${availableForReceipt.toLocaleString()} RWF)`);
 
-  const nextQty = new Map(lineItems.map((line) => [String(line._item._id), line.quantity]));
-  const stockIds = new Set([...previousQty.keys(), ...nextQty.keys()]);
-  for (const id of stockIds) {
-    const item = await UniformItem.findOne(branchFilter(req, { _id: id }));
-    if (!item) continue;
-    const difference = (nextQty.get(id) || 0) - (previousQty.get(id) || 0);
-    if (difference > 0) await stockTx({ uniformItem: item, type: 'ISSUED', quantity: difference, reason: `Uniform receipt ${doc._id} edited` }, req);
-    if (difference < 0) await stockTx({ uniformItem: item, type: 'RETURNED', quantity: Math.abs(difference), reason: `Uniform receipt ${doc._id} edited` }, req);
-  }
-
-  doc.items = lineItems.map(({ _item, ...rest }) => rest);
+  doc.items = lineItems;
   doc.notes = notes ?? doc.notes;
   doc.term = termName;
   await doc.save();

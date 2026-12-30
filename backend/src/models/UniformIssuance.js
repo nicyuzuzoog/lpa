@@ -8,11 +8,14 @@ const uniformIssuanceSchema = new mongoose.Schema(
     term: { type: String, required: true },
     items: [
       {
-        uniformItem: { type: mongoose.Schema.Types.ObjectId, ref: 'UniformItem', required: true },
-        name: String,
-        size: String,
-        gender: String,
+        // Optional catalog reference. Supplier receipts may contain manually
+        // entered lines and must not depend on school stock records.
+        uniformItem: { type: mongoose.Schema.Types.ObjectId, ref: 'UniformItem', default: null },
+        name: { type: String, required: true, trim: true },
+        size: { type: String, default: '' },
+        gender: { type: String, default: '' },
         quantity: { type: Number, default: 1, min: 1 },
+        unitPrice: { type: Number, default: 0, min: 0 },
         amount: { type: Number, default: 0 },
       },
     ],
