@@ -190,7 +190,7 @@ export const issueToStudent = asyncHandler(async (req, res) => {
 
   const lineItems = items.map((line) => {
     const name = String(line?.name || '').trim();
-    const quantity = Number(line?.quantity ?? 1);
+    const quantity = Number(line?.quantity ?? line?.qty ?? 1);
     const unitPrice = Number(line?.unitPrice ?? line?.price);
     if (!name) throw new ApiError(400, 'Enter a name for every uniform receipt item');
     if (!Number.isInteger(quantity) || quantity <= 0) throw new ApiError(400, `Quantity for ${name} must be a positive whole number`);
@@ -514,7 +514,7 @@ export const updateIssuance = asyncHandler(async (req, res) => {
 
   const lineItems = items.map((line) => {
     const name = String(line?.name || '').trim();
-    const quantity = Number(line?.quantity ?? 1);
+    const quantity = Number(line?.quantity ?? line?.qty ?? 1);
     const legacyUnitPrice = Number(line?.amount) / quantity;
     const unitPrice = Number(line?.unitPrice ?? line?.price ?? legacyUnitPrice);
     if (!name) throw new ApiError(400, 'Enter a name for every uniform receipt item');

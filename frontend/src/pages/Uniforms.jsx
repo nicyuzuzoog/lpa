@@ -299,7 +299,7 @@ export default function Uniforms() {
         subtitle="Uniform payments and physical distribution are tracked separately."
         actions={
           can('uniforms:issue') && (
-            <Button onClick={openIssue} disabled={!items.length}>+ Issue Uniforms</Button>
+            <Button onClick={openIssue} disabled={!items.length}>+ Create Uniform Receipt</Button>
           )
         }
       />
@@ -310,7 +310,7 @@ export default function Uniforms() {
       </div>
 
       <div className="mb-4 flex gap-1 overflow-x-auto rounded-2xl border border-gold-100/70 dark:border-ink-800 bg-white dark:bg-ink-900 p-1 shadow-sm">
-        {[['stock', 'Stock'], ['distribution', 'Distribution'], ['issuances', 'Student Issuances']].map(([id, label]) => (
+        {[['issuances', 'Uniform Receipts / Issued'], ['stock', 'Stock (optional)'], ['distribution', 'Distribution (optional)']].map(([id, label]) => (
           <button key={id} onClick={() => setTab(id)} className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium ${tab === id ? 'bg-green-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
             {label}
           </button>
