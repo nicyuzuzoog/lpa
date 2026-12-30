@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 
-export const FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'OTHER'];
+export const FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'TRIP', 'OTHER'];
 
 const feeStructureSchema = new mongoose.Schema(
   {

@@ -15,7 +15,7 @@ import { allocatedPaidFor, batchFeeSummaries, feeOverrideFor, getStudentFeeSumma
 import { branchFilter, withBranch } from '../utils/branch.js';
 import { escapeRegex } from '../utils/regex.js';
 
-const ALLOWED_FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'OTHER'];
+const ALLOWED_FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'TRIP', 'OTHER'];
 
 function normalizeDay(input) {
   const d = input instanceof Date ? input : new Date(input);
@@ -23,13 +23,13 @@ function normalizeDay(input) {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 }
 
-async function requiredFor(student, feeType) {
-  // Meals: every student who eats at school owes the feeding charge (no fee structure).
-  if (feeType === 'MEALS') return mealsRequiredFor(student);
+async function requiredFor(student, feeType, term = student.term) {
+  // Class/term MEALS structures override the general school meal setting.
+  if (feeType === 'MEALS') return mealsRequiredFor(student, term);
   const structure = await FeeStructure.findOne({
     class: student.class,
     academicYear: student.academicYear,
-    term: student.term,
+    term,
     feeType,
     status: 'ACTIVE',
   });
@@ -38,12 +38,12 @@ async function requiredFor(student, feeType) {
   return feeOverrideFor(student, feeType) ?? structure.requiredAmount;
 }
 
-async function paidFor(student, feeType, excludePaymentId = null) {
+async function paidFor(student, feeType, excludePaymentId = null, term = student.term) {
   const academicYearId = student.academicYear?._id || student.academicYear;
   const match = {
     student: student._id,
     academicYear: academicYearId,
-    term: student.term,
+    term,
     feeType,
     status: 'ACTIVE',
   };
@@ -55,8 +55,8 @@ async function paidFor(student, feeType, excludePaymentId = null) {
 // How much of the student's money is already allocated to this fee type
 // (meals-first waterfall; uniform keeps its own per-type tracking).
 async function settledPaidFor(student, feeType, opts = {}) {
-  if (feeType === 'UNIFORM') {
-    const own = await paidFor(student, feeType, opts.excludePaymentId);
+  if (feeType === 'UNIFORM' || feeType === 'TRIP') {
+    const own = await paidFor(student, feeType, opts.excludePaymentId, opts.term || student.term);
     return own + Number(opts.extraAmount || 0);
   }
   return allocatedPaidFor(student, feeType, opts);
@@ -212,13 +212,17 @@ export const createPayment = asyncHandler(async (req, res) => {
       continue;
     }
     const balance = balanceByType[feeType] ?? 0;
-    if (feeType === 'MEALS') {
+    if (feeType === 'MEALS' || feeType === 'TRIP') {
       if (amount > balance) {
         throw new ApiError(
           400,
-          balance > 0
-            ? `A meal payment cannot exceed the outstanding meal balance of ${balance.toLocaleString('en-US')} RWF`
-            : 'This student has no outstanding meal balance to pay'
+          feeType === 'MEALS'
+            ? (balance > 0
+              ? `A meal payment cannot exceed the outstanding meal balance of ${balance.toLocaleString('en-US')} RWF`
+              : 'This student has no outstanding meal balance to pay')
+            : (balance > 0
+              ? `A trip payment cannot exceed the outstanding trip balance of ${balance.toLocaleString('en-US')} RWF`
+              : 'This student has no outstanding trip balance to pay')
         );
       }
       allocations.set(feeType, amount);
@@ -399,20 +403,24 @@ export const updatePayment = asyncHandler(async (req, res) => {
 
   const student = await Student.findById(doc.student);
   if (!student) throw new ApiError(404, 'Student not found');
-  const required = await requiredFor(student, doc.feeType);
-  const otherPaid = await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id });
+  const required = await requiredFor(student, doc.feeType, doc.term);
+  const otherPaid = await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, term: doc.term });
   doc.balanceBefore = required - otherPaid;
 
-  if (doc.feeType === 'MEALS' && Number(doc.amount) > doc.balanceBefore) {
+  if ((doc.feeType === 'MEALS' || doc.feeType === 'TRIP') && Number(doc.amount) > doc.balanceBefore) {
     throw new ApiError(
       400,
-      doc.balanceBefore > 0
-        ? `A meal payment cannot exceed the outstanding meal balance of ${doc.balanceBefore.toLocaleString('en-US')} RWF`
-        : 'This student has no outstanding meal balance to pay'
+      doc.feeType === 'MEALS'
+        ? (doc.balanceBefore > 0
+          ? `A meal payment cannot exceed the outstanding meal balance of ${doc.balanceBefore.toLocaleString('en-US')} RWF`
+          : 'This student has no outstanding meal balance to pay')
+        : (doc.balanceBefore > 0
+          ? `A trip payment cannot exceed the outstanding trip balance of ${doc.balanceBefore.toLocaleString('en-US')} RWF`
+          : 'This student has no outstanding trip balance to pay')
     );
   }
 
-  doc.balanceAfter = required - (await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, extraAmount: Number(doc.amount) }));
+  doc.balanceAfter = required - (await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, extraAmount: Number(doc.amount), term: doc.term }));
 
   if (doc.balanceAfter > 0 && !doc.dueDate) {
     throw new ApiError(400, 'Enter the date the student will come back to pay the remaining balance');

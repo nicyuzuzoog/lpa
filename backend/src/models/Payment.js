@@ -10,7 +10,7 @@ const paymentSchema = new mongoose.Schema(
     student: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
     academicYear: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicYear', required: true },
     term: { type: String, required: true },
-    feeType: { type: String, enum: ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'OTHER'], required: true },
+    feeType: { type: String, enum: ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'TRIP', 'OTHER'], required: true },
     amount: { type: Number, required: true, min: [1, 'Payment amount must be greater than zero'] },
     paymentMethod: { type: String, enum: PAYMENT_METHODS, required: true },
     payerName: { type: String, default: '', trim: true },

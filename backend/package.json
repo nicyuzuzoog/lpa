@@ -9,6 +9,7 @@
     "dev": "node --watch src/server.js",
     "seed": "node src/seed.js",
     "migrate:branches": "node src/migrateBranches.js",
+    "configure:gisozi-fees": "node src/configureGisoziFees.js",
     "seed:gisozi": "node src/seedGisoziStudents.js"
   },
   "dependencies": {

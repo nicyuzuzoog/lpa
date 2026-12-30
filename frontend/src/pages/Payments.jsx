@@ -13,7 +13,7 @@ import { Button, Field, Input, Select, Textarea } from '../components/Fields.jsx
 
 const EMPTY_FORM = { student: '', feeType: 'SCHOOL_FEES', amount: '', paymentMethod: 'CASH', payerName: '', paymentDate: '', receivedDate: '', dueDate: '', note: '', term: '' };
 
-const FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'OTHER'];
+const FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'TRIP', 'OTHER'];
 
 // Mirrors the server-side split: money entered for a core fee only covers that
 // fee's outstanding balance; any overflow is recorded against school fees, the
@@ -461,7 +461,7 @@ export default function Payments() {
           <Input placeholder="Search receipt…" value={filters.search} onChange={(e) => setFilter('search', e.target.value)} className="max-w-[140px]" />
           <Select value={filters.feeType} onChange={(e) => setFilter('feeType', e.target.value)}>
             <option value="">All fee types</option>
-            {['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'OTHER'].map((t) => <option key={t} value={t}>{feeTypeLabel(t)}</option>)}
+            {['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'TRIP', 'OTHER'].map((t) => <option key={t} value={t}>{feeTypeLabel(t)}</option>)}
           </Select>
           <Select value={filters.paymentMethod} onChange={(e) => setFilter('paymentMethod', e.target.value)}>
             <option value="">All methods</option>

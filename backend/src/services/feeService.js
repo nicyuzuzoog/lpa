@@ -11,11 +11,11 @@ export function paymentStatusFor(required, paid) {
   return 'OVERPAID';
 }
 
-// Uniform is optional: a student who buys no uniform is not treated as owing.
-export const OPTIONAL_FEE_TYPES = ['UNIFORM', 'MEALS'];
+// Uniform is optional until the student makes a uniform payment.
+export const OPTIONAL_FEE_TYPES = ['UNIFORM'];
 
-// Every student who eats at school owes this extra charge per term, on top of
-// tuition and materials. Configurable via the `meal_fee_per_term` setting.
+// Classes can have a MEALS fee structure per term. The setting is the fallback
+// for students marked as eating at school when their class has no such structure.
 export const MEALS_FEE_PER_TERM_DEFAULT = 40000;
 
 // Per-student fee override (discount): when set on the student it replaces the
@@ -27,10 +27,15 @@ export function feeOverrideFor(student, feeType) {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-export async function mealsRequiredFor(student) {
-  if (!student.eatsAtSchool) return 0;
+export async function mealsRequiredFor(student, termOverride = null) {
+  const academicYearId = student.academicYear?._id || student.academicYear;
+  const classId = student.class?._id || student.class;
+  const term = termOverride || student.term;
+  const structure = await FeeStructure.findOne({ academicYear: academicYearId, class: classId, term, feeType: 'MEALS', status: 'ACTIVE' }).lean();
   const override = feeOverrideFor(student, 'MEALS');
   if (override !== null) return override;
+  if (structure) return Number(structure.requiredAmount) || 0;
+  if (!student.eatsAtSchool) return 0;
   const value = await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT, student.branch?._id || student.branch || null);
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : MEALS_FEE_PER_TERM_DEFAULT;
@@ -75,14 +80,14 @@ async function obligationsFor(student, termOverride = null) {
   const mealsStructure = structures.find((s) => s.feeType === 'MEALS');
   const mealsOverride = feeOverrideFor(student, 'MEALS');
   const mealsStandard = mealsStructure ? mealsStructure.requiredAmount : mealsPerTermFallback;
-  const mealsRequired = student.eatsAtSchool ? (mealsOverride ?? mealsStandard) : 0;
+  const mealsRequired = mealsOverride ?? (mealsStructure ? mealsStandard : student.eatsAtSchool ? mealsStandard : 0);
 
   const obligations = [];
   if (mealsRequired > 0) {
     obligations.push({ feeType: 'MEALS', required: mealsRequired, standardAmount: mealsStandard });
   }
   for (const s of structures) {
-    if (OPTIONAL_FEE_TYPES.includes(s.feeType)) continue; // uniform never joins the waterfall; meals handled above
+    if (s.feeType === 'MEALS' || s.feeType === 'TRIP' || OPTIONAL_FEE_TYPES.includes(s.feeType)) continue;
     // Apply the student's personal fee override (discount), if any.
     const override = feeOverrideFor(student, s.feeType);
     obligations.push({
@@ -95,16 +100,25 @@ async function obligationsFor(student, termOverride = null) {
 }
 
 // How much of the family's money has been allocated to this fee type after
-// applying the meals-first waterfall (uniform payments excluded).
+// applying the meals-first waterfall (uniform and trip payments are tracked directly).
 export async function allocatedPaidFor(student, feeType, { excludePaymentId = null, extraAmount = 0, term: termOverride = null } = {}) {
   const academicYearId = student.academicYear?._id || student.academicYear;
   const term = termOverride || student.term;
+  if (feeType === 'TRIP') {
+    const match = { student: student._id, academicYear: academicYearId, term, feeType: 'TRIP', status: 'ACTIVE' };
+    if (excludePaymentId) match._id = { $ne: excludePaymentId };
+    const [paidAgg, structure] = await Promise.all([
+      Payment.aggregate([{ $match: match }, { $group: { _id: null, total: { $sum: '$amount' } } }]),
+      FeeStructure.exists({ academicYear: academicYearId, term, class: student.class?._id || student.class, feeType: 'TRIP', status: 'ACTIVE' }),
+    ]);
+    return structure ? (paidAgg[0]?.total || 0) + Number(extraAmount || 0) : 0;
+  }
   const match = {
     student: student._id,
     academicYear: academicYearId,
     term,
     status: 'ACTIVE',
-    feeType: { $ne: 'UNIFORM' },
+    feeType: { $nin: ['UNIFORM', 'TRIP'] },
   };
   if (excludePaymentId) match._id = { $ne: excludePaymentId };
 
@@ -136,7 +150,7 @@ export async function getStudentFeeSummary(student, { feeType = null, term: term
   ]);
   const paidMap = Object.fromEntries(paidAgg.map((p) => [p._id, p.paid]));
   const totalNonUniformPaid = Object.entries(paidMap)
-    .filter(([type]) => type !== 'UNIFORM')
+    .filter(([type]) => type !== 'UNIFORM' && type !== 'TRIP')
     .reduce((a, [, amount]) => a + amount, 0);
   const allocation = allocateWaterfall(obligations, totalNonUniformPaid);
 
@@ -161,7 +175,7 @@ export async function getStudentFeeSummary(student, { feeType = null, term: term
     if (feeType && s.feeType !== feeType) continue;
     // Uniform is tracked per its own payments (never part of the waterfall).
     const ob = obligations.find((o) => o.feeType === s.feeType);
-    const paid = s.feeType === 'UNIFORM' ? paidMap.UNIFORM || 0 : allocation[s.feeType] || 0;
+    const paid = s.feeType === 'UNIFORM' || s.feeType === 'TRIP' ? paidMap[s.feeType] || 0 : allocation[s.feeType] || 0;
     let required = ob?.required ?? s.requiredAmount;
     // Uniform is optional: only students who paid (fully or partially) keep a uniform amount.
     if (s.feeType === 'UNIFORM' && paid <= 0) required = 0;
@@ -245,12 +259,12 @@ export async function batchFeeSummaries(students, { term: termOverride = null } 
     const mealsStructure = sts.find((st) => st.feeType === 'MEALS');
     const mealsStandard = mealsStructure ? mealsStructure.requiredAmount : mealsPerTerm;
     const mealsOverride = feeOverrideFor(s, 'MEALS');
-    const mealsRequired = s.eatsAtSchool ? (mealsOverride ?? mealsStandard) : 0;
+    const mealsRequired = mealsOverride ?? (mealsStructure ? mealsStandard : s.eatsAtSchool ? mealsStandard : 0);
 
     const obligations = [];
     if (mealsRequired > 0) obligations.push({ feeType: 'MEALS', required: mealsRequired, standardAmount: mealsStandard });
     for (const st of sts) {
-      if (OPTIONAL_FEE_TYPES.includes(st.feeType)) continue;
+      if (st.feeType === 'MEALS' || st.feeType === 'TRIP' || OPTIONAL_FEE_TYPES.includes(st.feeType)) continue;
       const override = feeOverrideFor(s, st.feeType);
       obligations.push({
         feeType: st.feeType,
@@ -261,7 +275,7 @@ export async function batchFeeSummaries(students, { term: termOverride = null } 
 
     const paidMap = paidByStudent.get(`${s._id}|${y}|${term}`) || {};
     const totalNonUniformPaid = Object.entries(paidMap)
-      .filter(([type]) => type !== 'UNIFORM')
+      .filter(([type]) => type !== 'UNIFORM' && type !== 'TRIP')
       .reduce((a, [, amount]) => a + amount, 0);
     const allocation = allocateWaterfall(obligations, totalNonUniformPaid);
 
@@ -283,7 +297,7 @@ export async function batchFeeSummaries(students, { term: termOverride = null } 
     for (const st of sts) {
       const ob = obligations.find((o) => o.feeType === st.feeType);
       let required = ob?.required ?? st.requiredAmount;
-      const paid = st.feeType === 'UNIFORM' ? paidMap.UNIFORM || 0 : allocation[st.feeType] || 0;
+      const paid = st.feeType === 'UNIFORM' || st.feeType === 'TRIP' ? paidMap[st.feeType] || 0 : allocation[st.feeType] || 0;
       // Uniform is optional: only students who paid (fully or partially) keep a uniform amount.
       if (st.feeType === 'UNIFORM' && paid <= 0) required = 0;
       rows.push({

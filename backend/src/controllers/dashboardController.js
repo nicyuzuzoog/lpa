@@ -46,7 +46,7 @@ async function studentStatusCounts(req, year, term) {
   const mealFee = Number(await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT, req.branchId)) || MEALS_FEE_PER_TERM_DEFAULT;
   const bMatch = branchFilter(req);
 
-  const [feeAgg, mealAgg, payAgg] = await Promise.all([
+  const [feeAgg, mealAgg, uniformFeeAgg, payAgg, uniformPayAgg] = await Promise.all([
     FeeStructure.aggregate([
       { $match: { ...bMatch, status: 'ACTIVE', feeType: { $nin: ['UNIFORM', 'MEALS'] }, ...yearMatch } },
       { $group: { _id: { c: '$class', y: '$academicYear', t: '$term' }, total: { $sum: '$requiredAmount' } } },
@@ -55,15 +55,25 @@ async function studentStatusCounts(req, year, term) {
       { $match: { ...bMatch, status: 'ACTIVE', feeType: 'MEALS', ...yearMatch } },
       { $group: { _id: { c: '$class', y: '$academicYear', t: '$term' }, total: { $sum: '$requiredAmount' } } },
     ]),
+    FeeStructure.aggregate([
+      { $match: { ...bMatch, status: 'ACTIVE', feeType: 'UNIFORM', ...yearMatch } },
+      { $group: { _id: { c: '$class', y: '$academicYear', t: '$term' }, total: { $sum: '$requiredAmount' } } },
+    ]),
     Payment.aggregate([
       { $match: { ...bMatch, status: 'ACTIVE', feeType: { $ne: 'UNIFORM' }, ...yearMatch } },
+      { $group: { _id: { s: '$student', t: '$term' }, total: { $sum: '$amount' } } },
+    ]),
+    Payment.aggregate([
+      { $match: { ...bMatch, status: 'ACTIVE', feeType: 'UNIFORM', ...yearMatch } },
       { $group: { _id: { s: '$student', t: '$term' }, total: { $sum: '$amount' } } },
     ]),
   ]);
 
   const requiredByKey = new Map(feeAgg.map((f) => [`${f._id.c}|${f._id.y}|${f._id.t}`, f.total]));
   const mealsByKey = new Map(mealAgg.map((f) => [`${f._id.c}|${f._id.y}|${f._id.t}`, f.total]));
+  const uniformRequiredByKey = new Map(uniformFeeAgg.map((f) => [`${f._id.c}|${f._id.y}|${f._id.t}`, f.total]));
   const paidByKey = new Map(payAgg.map((p) => [`${p._id.s}|${p._id.t}`, p.total]));
+  const uniformPaidByKey = new Map(uniformPayAgg.map((p) => [`${p._id.s}|${p._id.t}`, p.total]));
 
   let paid = 0;
   let partial = 0;
@@ -78,9 +88,11 @@ async function studentStatusCounts(req, year, term) {
     const studentTerm = term || s.term || '';
     const key = `${s.class}|${s.academicYear}|${studentTerm}`;
     const coreRequired = requiredByKey.get(key) || 0;
-    const mealRequired = s.eatsAtSchool ? (mealsByKey.has(key) ? mealsByKey.get(key) : mealFee) : 0;
-    const required = coreRequired + mealRequired;
-    const paidAmount = paidByKey.get(`${s._id}|${studentTerm}`) || 0;
+    const mealRequired = mealsByKey.has(key) ? mealsByKey.get(key) : (s.eatsAtSchool ? mealFee : 0);
+    const uniformPaid = uniformPaidByKey.get(`${s._id}|${studentTerm}`) || 0;
+    const uniformRequired = uniformPaid > 0 ? (uniformRequiredByKey.get(key) || 0) : 0;
+    const required = coreRequired + mealRequired + uniformRequired;
+    const paidAmount = (paidByKey.get(`${s._id}|${studentTerm}`) || 0) + uniformPaid;
     expected += required;
     collected += paidAmount;
     outstanding += required - paidAmount;

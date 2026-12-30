@@ -153,6 +153,7 @@ NODE_ENV=production ... npm run seed
 | `backend` | `npm run start` | run server |
 | `backend` | `npm run seed` | idempotent seed (defaults skipped if present) |
 | `backend` | `npm run migrate:branches` | create branches, migrate existing records, and rebuild branch-aware indexes |
+| `backend` | `npm run configure:gisozi-fees` | upsert GISOZI active-term meal fees and the 25,000 RWF trip fee for active classes |
 | `frontend` | `npm run dev` | Vite dev server (proxy `/api`) |
 | `frontend` | `npm run build` | production build → `dist/` |
 | `frontend` | `npm run preview` | preview the built app |
