@@ -120,10 +120,13 @@ export default function StudentDetail() {
             <Table
               columns={[
                 { key: 'feeType', label: 'Fee Type', render: (r) => (
-                  <span className="font-medium">
-                    {feeTypeLabel(r.feeType)}
-                    {r.optional && <span className="ml-2 rounded bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 text-xs font-normal text-gray-500 dark:text-gray-400">optional</span>}
-                  </span>
+                  <div>
+                    <div className="font-medium">
+                      {feeTypeLabel(r.feeType)}
+                      {r.optional && <span className="ml-2 rounded bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 text-xs font-normal text-gray-500 dark:text-gray-400">optional</span>}
+                    </div>
+                    {r.feeType === 'TRANSPORT' && <div className="mt-1 text-xs font-normal text-gray-500 dark:text-gray-400">{r.route} - {r.frequency === 'MONTHLY' ? 'Monthly' : 'Per term'} - {r.period}{!r.due ? ' (not started)' : ''}</div>}
+                  </div>
                 ) },
                 { key: 'required', label: 'Required', className: 'text-right', render: (r) => (
                   <div>

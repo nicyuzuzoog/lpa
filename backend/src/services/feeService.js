@@ -3,6 +3,7 @@ import Payment from '../models/Payment.js';
 import Setting from '../models/Setting.js';
 import UniformEntitlement from '../models/UniformEntitlement.js';
 import UniformItem from '../models/UniformItem.js';
+import TransportEnrollment from '../models/TransportEnrollment.js';
 
 export function paymentStatusFor(required, paid) {
   if (paid <= 0) return 'UNPAID';
@@ -223,6 +224,43 @@ export async function getStudentFeeSummary(student, { feeType = null, term: term
       optional: OPTIONAL_FEE_TYPES.includes(s.feeType) || activateAfterFirstPayment,
       activationAfterFirstPayment: activateAfterFirstPayment,
     });
+  }
+
+  if (!feeType || feeType === 'TRANSPORT') {
+    const enrollment = await TransportEnrollment.findOne({
+      student: student._id,
+      academicYear: academicYearId,
+      status: 'ACTIVE',
+    }).lean();
+    if (enrollment) {
+      const month = new Date().toISOString().slice(0, 7);
+      const period = enrollment.frequency === 'MONTHLY' ? month : term;
+      const terms = student.academicYear?.terms || [];
+      const startTermIndex = terms.findIndex((item) => item.name === enrollment.startPeriod);
+      const currentTermIndex = terms.findIndex((item) => item.name === period);
+      const due = enrollment.frequency === 'MONTHLY'
+        ? period >= enrollment.startPeriod
+        : startTermIndex >= 0 && currentTermIndex >= startTermIndex;
+      const transportPaidAgg = due ? await Payment.aggregate([
+        { $match: { student: student._id, transportEnrollment: enrollment._id, transportPeriod: period, feeType: 'TRANSPORT', status: 'ACTIVE' } },
+        { $group: { _id: null, total: { $sum: '$amount' } } },
+      ]) : [];
+      const paid = transportPaidAgg[0]?.total || 0;
+      const required = due ? enrollment.amountPerPeriod : 0;
+      rows.push({
+        feeType: 'TRANSPORT',
+        required,
+        standardAmount: enrollment.amountPerPeriod,
+        paid,
+        balance: Math.max(0, required - paid),
+        status: due ? paymentStatusFor(required, paid) : 'NOT_DUE',
+        optional: true,
+        route: enrollment.route,
+        period,
+        frequency: enrollment.frequency,
+        due,
+      });
+    }
   }
 
   const newcomerExtra = newcomerFeeFor(student);
