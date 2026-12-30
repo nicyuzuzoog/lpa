@@ -186,7 +186,6 @@ export default function Payments() {
   const [lines, setLines] = useState([{ feeType: 'SCHOOL_FEES', amount: '' }]);
   const [summary, setSummary] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
-  const [uniformBal, setUniformBal] = useState(null);
   const [studentYear, setStudentYear] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -236,7 +235,7 @@ export default function Payments() {
     ...(summary?.rows || [])
       .filter((row) => row.balance > 0 || (row.activationAfterFirstPayment && row.paid <= 0 && row.chargeAmount > 0))
       .map((row) => row.feeType),
-    ...(uniformBal?.remaining > 0 ? ['UNIFORM'] : []),
+    ...(summary ? ['UNIFORM'] : []),
   ])];
 
   const exportSubtitle = [
@@ -287,7 +286,6 @@ export default function Payments() {
   const loadStudentDetails = async (id, term) => {
     const requestId = ++studentLoadId.current;
     setSummary(null);
-    setUniformBal(null);
     if (!id) {
       setStudentYear(null);
       setSummaryLoading(false);
@@ -307,18 +305,13 @@ export default function Payments() {
         setForm((current) => ({ ...current, term: resolvedTerm }));
         return;
       }
-      const [d, u] = await Promise.all([
-        term ? get(`/students/${id}`, { term }) : Promise.resolve(base),
-        get(`/uniforms/student-balance/${id}`, term ? { term } : {}).catch(() => null),
-      ]);
+      const d = term ? await get(`/students/${id}`, { term }) : base;
       if (requestId !== studentLoadId.current) return;
       setSummary(d.feeSummary);
-      setUniformBal(u);
     } catch (e) {
       if (requestId !== studentLoadId.current) return;
       toast.error(e.message);
       setSummary(null);
-      setUniformBal(null);
     } finally {
       if (requestId === studentLoadId.current) setSummaryLoading(false);
     }
@@ -349,7 +342,6 @@ export default function Payments() {
     setForm({ ...EMPTY_FORM, student: studentId, paymentDate: new Date().toISOString().slice(0, 10), receivedDate: new Date().toISOString().slice(0, 10), term: defaultTerm });
     setLines([{ feeType: 'SCHOOL_FEES', amount: '' }]);
     setSummary(null);
-    setUniformBal(null);
     setModal('create');
   };
 
@@ -359,10 +351,9 @@ export default function Payments() {
   const removeLine = (idx) => setLines((ls) => ls.filter((_, i) => i !== idx));
   const setLine = (idx, patch) => setLines((ls) => ls.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
   const addUniformLine = () => {
-    const remaining = uniformBal?.remaining || 0;
     setLines((ls) => (ls.some((l) => l.feeType === 'UNIFORM')
       ? ls
-      : [...ls, { feeType: 'UNIFORM', amount: remaining > 0 ? String(remaining) : '' }]));
+      : [...ls, { feeType: 'UNIFORM', amount: '' }]));
   };
   const removeUniformLines = () => setLines((ls) => ls.filter((l) => l.feeType !== 'UNIFORM'));
 
@@ -769,51 +760,18 @@ export default function Payments() {
             </div>
           )}
 
-          {/* Uniform: paid so far vs remaining (optional — student may buy any part) */}
-          {uniformBal && (
-            <div className="rounded-lg bg-blue-50 p-3 text-sm">
-              <p className="mb-1 font-medium text-blue-800">
-                Uniform — optional
-                <span className="ml-2 text-xs font-normal text-blue-600">a student may buy none, one part, or the full package</span>
-              </p>
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div><p className="text-xs text-blue-600">Package</p><p className="break-words font-semibold text-gray-900 dark:text-gray-100">{money(uniformBal.packageTotal)}</p></div>
-                <div><p className="text-xs text-blue-600">Already Paid</p><p className="break-words font-semibold text-gray-900 dark:text-gray-100">{money(uniformBal.paid)}</p></div>
-                <div>
-                  <p className="text-xs text-blue-600">Remaining</p>
-                  <p className={`break-words font-semibold ${uniformBal.remaining > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-green-700 dark:text-green-400'}`}>{money(uniformBal.remaining)}</p>
-                </div>
-              </div>
-              {uniformBal.items?.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {uniformBal.items.map((it) => (
-                    <span
-                      key={it.uniformItem}
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                        it.status === 'PAID' ? 'bg-green-100 dark:bg-green-950/60 text-green-700 dark:text-green-400' : it.status === 'PARTIAL' ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400' : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
-                      }`}
-                      title={it.status === 'PAID' ? 'Fully covered' : `${money(it.itemRemaining)} still needed`}
-                    >
-                      {it.name} · {money(it.covered)}/{money(it.price)}
-                    </span>
-                  ))}
-                </div>
-              )}
+          {summary && (
+            <div className="rounded-lg bg-blue-50 p-3 text-sm dark:bg-blue-950/30">
+              <p className="font-medium text-blue-800 dark:text-blue-300">Uniform payment — optional</p>
+              <p className="mt-1 text-xs text-blue-700 dark:text-blue-400">Only the amount entered is counted as uniform expected for this student.</p>
+              <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">Already paid this term: {money(summary.rows.find((row) => row.feeType === 'UNIFORM')?.paid || 0)}</p>
               <div className="mt-2">
-                {lines.some((l) => l.feeType === 'UNIFORM') ? (
-                  <button type="button" onClick={removeUniformLines} className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline">
-                    Remove the uniform line
-                  </button>
+                {lines.some((line) => line.feeType === 'UNIFORM') ? (
+                  <button type="button" onClick={removeUniformLines} className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline">Remove uniform line</button>
                 ) : (
-                  uniformBal.remaining > 0 && (
-                    <button
-                      type="button"
-                      onClick={addUniformLine}
-                      className="rounded-lg border border-blue-300 bg-white dark:bg-gray-900 px-3 py-2 text-sm font-medium text-blue-700 dark:border-blue-800 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/40"
-                    >
-                      <i className="bi bi-tag" /> Add a uniform line ({money(uniformBal.remaining)} remaining)
-                    </button>
-                  )
+                  <button type="button" onClick={addUniformLine} className="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-gray-900 dark:text-blue-300 dark:hover:bg-blue-950/40">
+                    <i className="bi bi-tag" /> Add uniform payment
+                  </button>
                 )}
               </div>
             </div>

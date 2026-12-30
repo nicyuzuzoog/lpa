@@ -420,8 +420,8 @@ export const updatePayment = asyncHandler(async (req, res) => {
 
   const student = await Student.findById(doc.student);
   if (!student) throw new ApiError(404, 'Student not found');
-  const required = await requiredFor(student, doc.feeType, doc.term);
-  const otherPaid = await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, term: doc.term });
+  const required = doc.feeType === 'UNIFORM' ? 0 : await requiredFor(student, doc.feeType, doc.term);
+  const otherPaid = doc.feeType === 'UNIFORM' ? 0 : await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, term: doc.term });
   doc.balanceBefore = required - otherPaid;
 
   if ((doc.feeType === 'MEALS' || doc.feeType === 'TRIP') && Number(doc.amount) > doc.balanceBefore) {
@@ -437,7 +437,9 @@ export const updatePayment = asyncHandler(async (req, res) => {
     );
   }
 
-  doc.balanceAfter = required - (await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, extraAmount: Number(doc.amount), term: doc.term }));
+  doc.balanceAfter = doc.feeType === 'UNIFORM'
+    ? 0
+    : required - (await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id, extraAmount: Number(doc.amount), term: doc.term }));
 
   if (doc.balanceAfter > 0 && !doc.dueDate) {
     throw new ApiError(400, 'Enter the date the student will come back to pay the remaining balance');

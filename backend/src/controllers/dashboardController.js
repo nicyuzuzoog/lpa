@@ -46,7 +46,7 @@ async function studentStatusCounts(req, year, term) {
   const mealFee = Number(await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT, req.branchId)) || MEALS_FEE_PER_TERM_DEFAULT;
   const bMatch = branchFilter(req);
 
-  const [feeAgg, deferredTripAgg, mealAgg, uniformFeeAgg, payAgg, uniformPayAgg, tripPayAgg] = await Promise.all([
+  const [feeAgg, deferredTripAgg, mealAgg, payAgg, uniformPayAgg, tripPayAgg] = await Promise.all([
     FeeStructure.aggregate([
       { $match: { ...bMatch, status: 'ACTIVE', feeType: { $nin: ['UNIFORM', 'MEALS'] }, ...yearMatch } },
       { $group: { _id: { c: '$class', y: '$academicYear', t: '$term' }, total: { $sum: { $cond: [{ $and: [{ $eq: ['$feeType', 'TRIP'] }, { $ne: ['$activateAfterFirstPayment', false] }] }, 0, '$requiredAmount'] } } } },
@@ -57,10 +57,6 @@ async function studentStatusCounts(req, year, term) {
     ]),
     FeeStructure.aggregate([
       { $match: { ...bMatch, status: 'ACTIVE', feeType: 'MEALS', ...yearMatch } },
-      { $group: { _id: { c: '$class', y: '$academicYear', t: '$term' }, total: { $sum: '$requiredAmount' } } },
-    ]),
-    FeeStructure.aggregate([
-      { $match: { ...bMatch, status: 'ACTIVE', feeType: 'UNIFORM', ...yearMatch } },
       { $group: { _id: { c: '$class', y: '$academicYear', t: '$term' }, total: { $sum: '$requiredAmount' } } },
     ]),
     Payment.aggregate([
@@ -80,7 +76,6 @@ async function studentStatusCounts(req, year, term) {
   const requiredByKey = new Map(feeAgg.map((f) => [`${f._id.c}|${f._id.y}|${f._id.t}`, f.total]));
   const deferredTripByKey = new Map(deferredTripAgg.map((f) => [`${f._id.c}|${f._id.y}|${f._id.t}`, f.total]));
   const mealsByKey = new Map(mealAgg.map((f) => [`${f._id.c}|${f._id.y}|${f._id.t}`, f.total]));
-  const uniformRequiredByKey = new Map(uniformFeeAgg.map((f) => [`${f._id.c}|${f._id.y}|${f._id.t}`, f.total]));
   const paidByKey = new Map(payAgg.map((p) => [`${p._id.s}|${p._id.t}`, p.total]));
   const uniformPaidByKey = new Map(uniformPayAgg.map((p) => [`${p._id.s}|${p._id.t}`, p.total]));
   const tripPaidByKey = new Map(tripPayAgg.map((p) => [`${p._id.s}|${p._id.t}`, p.total]));
@@ -100,7 +95,7 @@ async function studentStatusCounts(req, year, term) {
     const coreRequired = requiredByKey.get(key) || 0;
     const mealRequired = mealsByKey.has(key) ? mealsByKey.get(key) : (s.eatsAtSchool ? mealFee : 0);
     const uniformPaid = uniformPaidByKey.get(`${s._id}|${studentTerm}`) || 0;
-    const uniformRequired = uniformPaid > 0 ? (uniformRequiredByKey.get(key) || 0) : 0;
+    const uniformRequired = uniformPaid;
     const tripRequired = tripPaidByKey.get(`${s._id}|${studentTerm}`) > 0 ? (deferredTripByKey.get(key) || 0) : 0;
     const required = coreRequired + tripRequired + mealRequired + uniformRequired;
     const paidAmount = (paidByKey.get(`${s._id}|${studentTerm}`) || 0) + uniformPaid;

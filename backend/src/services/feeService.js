@@ -171,14 +171,29 @@ export async function getStudentFeeSummary(student, { feeType = null, term: term
     });
   }
 
+  if (!feeType || feeType === 'UNIFORM') {
+    const uniformStructure = structures.find((structure) => structure.feeType === 'UNIFORM');
+    const uniformPaid = paidMap.UNIFORM || 0;
+    rows.push({
+      feeType: 'UNIFORM',
+      required: uniformPaid,
+      standardAmount: uniformStructure?.requiredAmount || 0,
+      discounted: false,
+      paid: uniformPaid,
+      balance: 0,
+      status: paymentStatusFor(uniformPaid, uniformPaid),
+      className: uniformStructure?.class?.name,
+      optional: true,
+    });
+  }
+
   for (const s of structures) {
     if (feeType && s.feeType !== feeType) continue;
-    // Uniform is tracked per its own payments (never part of the waterfall).
+    if (s.feeType === 'UNIFORM') continue;
+    // Trip is tracked per its own payments (never part of the waterfall).
     const ob = obligations.find((o) => o.feeType === s.feeType);
-    const paid = s.feeType === 'UNIFORM' || s.feeType === 'TRIP' ? paidMap[s.feeType] || 0 : allocation[s.feeType] || 0;
+    const paid = s.feeType === 'TRIP' ? paidMap.TRIP || 0 : allocation[s.feeType] || 0;
     let required = ob?.required ?? s.requiredAmount;
-    // Uniform is optional: only students who paid (fully or partially) keep a uniform amount.
-    if (s.feeType === 'UNIFORM' && paid <= 0) required = 0;
     // Trip structures created before this flag existed are optional by default:
     // only a student who pays toward the trip should incur its expected charge.
     const activateAfterFirstPayment = s.feeType === 'TRIP' && s.activateAfterFirstPayment !== false;
@@ -303,9 +318,8 @@ export async function batchFeeSummaries(students, { term: termOverride = null } 
     for (const st of sts) {
       const ob = obligations.find((o) => o.feeType === st.feeType);
       let required = ob?.required ?? st.requiredAmount;
-      const paid = st.feeType === 'UNIFORM' || st.feeType === 'TRIP' ? paidMap[st.feeType] || 0 : allocation[st.feeType] || 0;
-      // Uniform is optional: only students who paid (fully or partially) keep a uniform amount.
-      if (st.feeType === 'UNIFORM' && paid <= 0) required = 0;
+      if (st.feeType === 'UNIFORM') continue;
+      const paid = st.feeType === 'TRIP' ? paidMap[st.feeType] || 0 : allocation[st.feeType] || 0;
       const activateAfterFirstPayment = st.feeType === 'TRIP' && st.activateAfterFirstPayment !== false;
       if (activateAfterFirstPayment && paid <= 0) required = 0;
       rows.push({
@@ -322,6 +336,20 @@ export async function batchFeeSummaries(students, { term: termOverride = null } 
         activationAfterFirstPayment: activateAfterFirstPayment,
       });
     }
+
+    const uniformStructure = sts.find((st) => st.feeType === 'UNIFORM');
+    const uniformPaid = paidMap.UNIFORM || 0;
+    rows.push({
+      feeType: 'UNIFORM',
+      required: uniformPaid,
+      standardAmount: uniformStructure?.requiredAmount || 0,
+      discounted: false,
+      paid: uniformPaid,
+      balance: 0,
+      status: paymentStatusFor(uniformPaid, uniformPaid),
+      className: uniformStructure?.class?.name,
+      optional: true,
+    });
 
     const billable = rows.filter((r) => r.feeType !== 'UNIFORM');
     const required = billable.reduce((a, r) => a + r.required, 0);
