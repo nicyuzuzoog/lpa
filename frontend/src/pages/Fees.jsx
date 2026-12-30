@@ -192,7 +192,7 @@ export default function Fees() {
               </Select>
               <Select value={filters.feeType} onChange={(e) => setFilters({ ...filters, feeType: e.target.value })}>
                 <option value="">All fee types</option>
-                {['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'OTHER'].map((t) => <option key={t} value={t}>{feeTypeLabel(t)}</option>)}
+                {['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'OTHER'].map((t) => <option key={t} value={t}>{feeTypeLabel(t)}</option>)}
               </Select>
             </div>
             {can('fees:manageStructures') && (
@@ -406,7 +406,7 @@ export default function Fees() {
           </Field>
           <Field label="Fee Type" required>
             <Select value={structForm.feeType} onChange={(e) => setStructForm({ ...structForm, feeType: e.target.value })}>
-              {['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'OTHER'].map((t) => <option key={t} value={t}>{feeTypeLabel(t)}</option>)}
+              {['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'OTHER'].map((t) => <option key={t} value={t}>{feeTypeLabel(t)}</option>)}
             </Select>
           </Field>
           <Field label="Required Amount (RWF)" required>

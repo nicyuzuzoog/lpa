@@ -61,27 +61,27 @@ function allocateWaterfall(obligations, totalPaid) {
 async function obligationsFor(student) {
   const academicYearId = student.academicYear?._id || student.academicYear;
   const classId = student.class?._id || student.class;
-  const [structures, mealsRequired] = await Promise.all([
+  const [structures, mealsSetting] = await Promise.all([
     FeeStructure.find({
       academicYear: academicYearId,
       term: student.term,
       class: classId,
       status: 'ACTIVE',
-      feeType: { $ne: 'MEALS' },
     }).populate('class', 'name').lean(),
-    mealsRequiredFor(student),
+    Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT, student.branch?._id || student.branch || null),
   ]);
+  const mealsPerTermFallback = Number.isFinite(Number(mealsSetting)) && Number(mealsSetting) > 0 ? Number(mealsSetting) : MEALS_FEE_PER_TERM_DEFAULT;
+  const mealsStructure = structures.find((s) => s.feeType === 'MEALS');
   const mealsOverride = feeOverrideFor(student, 'MEALS');
-  const mealsStandard =
-    mealsOverride === null
-      ? mealsRequired
-      : Number(await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT, student.branch?._id || student.branch || null)) || MEALS_FEE_PER_TERM_DEFAULT;
+  const mealsStandard = mealsStructure ? mealsStructure.requiredAmount : mealsPerTermFallback;
+  const mealsRequired = student.eatsAtSchool ? (mealsOverride ?? mealsStandard) : 0;
+
   const obligations = [];
   if (mealsRequired > 0) {
     obligations.push({ feeType: 'MEALS', required: mealsRequired, standardAmount: mealsStandard });
   }
   for (const s of structures) {
-    if (OPTIONAL_FEE_TYPES.includes(s.feeType)) continue; // uniform never joins the waterfall
+    if (OPTIONAL_FEE_TYPES.includes(s.feeType)) continue; // uniform never joins the waterfall; meals handled above
     // Apply the student's personal fee override (discount), if any.
     const override = feeOverrideFor(student, s.feeType);
     obligations.push({
@@ -90,7 +90,7 @@ async function obligationsFor(student) {
       standardAmount: s.requiredAmount,
     });
   }
-  return { structures, mealsRequired, obligations };
+  return { structures, mealsRequired, obligations, mealsStandard };
 }
 
 // How much of the family's money has been allocated to this fee type after
@@ -210,7 +210,6 @@ export async function batchFeeSummaries(students) {
   const structures = combos.size
     ? await FeeStructure.find({
         status: 'ACTIVE',
-        feeType: { $ne: 'MEALS' },
         $or: [...combos.values()],
       }).populate('class', 'name').lean()
     : [];
@@ -238,11 +237,13 @@ export async function batchFeeSummaries(students) {
     const y = s.academicYear?._id || s.academicYear;
     const c = s.class?._id || s.class;
     const sts = structsByKey.get(`${y}|${s.term}|${c}`) || [];
+    const mealsStructure = sts.find((st) => st.feeType === 'MEALS');
+    const mealsStandard = mealsStructure ? mealsStructure.requiredAmount : mealsPerTerm;
     const mealsOverride = feeOverrideFor(s, 'MEALS');
-    const mealsRequired = s.eatsAtSchool ? (mealsOverride ?? mealsPerTerm) : 0;
+    const mealsRequired = s.eatsAtSchool ? (mealsOverride ?? mealsStandard) : 0;
 
     const obligations = [];
-    if (mealsRequired > 0) obligations.push({ feeType: 'MEALS', required: mealsRequired, standardAmount: mealsPerTerm });
+    if (mealsRequired > 0) obligations.push({ feeType: 'MEALS', required: mealsRequired, standardAmount: mealsStandard });
     for (const st of sts) {
       if (OPTIONAL_FEE_TYPES.includes(st.feeType)) continue;
       const override = feeOverrideFor(s, st.feeType);
@@ -265,8 +266,8 @@ export async function batchFeeSummaries(students) {
       rows.push({
         feeType: 'MEALS',
         required: mealsRequired,
-        standardAmount: mealsPerTerm,
-        discounted: mealsOverride !== null && mealsRequired < mealsPerTerm,
+        standardAmount: mealsStandard,
+        discounted: mealsOverride !== null && mealsRequired < mealsStandard,
         paid,
         balance: mealsRequired - paid,
         status: paymentStatusFor(mealsRequired, paid),
