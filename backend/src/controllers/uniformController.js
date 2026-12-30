@@ -11,10 +11,12 @@ import { parsePagination } from '../utils/sequence.js';
 import { recordAudit, diffObjects } from '../services/auditService.js';
 import { notify } from '../services/notificationService.js';
 import { branchFilter, withBranch } from '../utils/branch.js';
+import { escapeRegex } from '../utils/regex.js';
 
-async function stockTx({ uniformItem, type, quantity, date, reason = '' }, user) {
+async function stockTx({ uniformItem, type, quantity, date, reason = '' }, req) {
+  const user = req.user;
   const qty = Number(quantity) || 0;
-  if (qty <= 0) throw new ApiError(400, 'Quantity must be greater than zero');
+  if (!Number.isInteger(qty) || qty <= 0) throw new ApiError(400, 'Quantity must be a positive whole number');
 
   if (type === 'RECEIVED') uniformItem.quantityReceived += qty;
   else if (type === 'ISSUED') {
@@ -44,14 +46,14 @@ async function stockTx({ uniformItem, type, quantity, date, reason = '' }, user)
   }));
 
   if (uniformItem.quantityRemaining <= uniformItem.minimumStockLevel && uniformItem.minimumStockLevel > 0) {
-    await notify({
+    await notify(withBranch(req, {
       title: 'Low uniform stock',
       message: `${uniformItem.name} (${uniformItem.size}) is low: ${uniformItem.quantityRemaining} remaining`,
       type: 'UNIFORM',
       relatedRecord: { module: 'uniforms', id: String(uniformItem._id) },
       createdBy: user._id,
       audienceRoles: ['SUPER_ADMIN', 'ACCOUNTANT'],
-    });
+    }));
   }
   return tx;
 }
@@ -59,7 +61,7 @@ async function stockTx({ uniformItem, type, quantity, date, reason = '' }, user)
 export const listItems = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query, 50);
   const filter = branchFilter(req);
-  if (req.query.search) filter.name = new RegExp(String(req.query.search).trim(), 'i');
+  if (req.query.search) filter.name = new RegExp(escapeRegex(String(req.query.search).trim()), 'i');
   if (req.query.gender) filter.gender = req.query.gender;
   if (req.query.size) filter.size = req.query.size;
   if (req.query.status) filter.status = req.query.status;
@@ -98,7 +100,7 @@ export const createItem = asyncHandler(async (req, res) => {
     }));
   }
 
-  await recordAudit({ user: req.user, action: 'CREATE', module: 'UNIFORMS', recordId: doc._id, recordLabel: `${doc.name} (${doc.size})`, newValue: doc.toObject() });
+  await recordAudit(withBranch(req, { user: req.user, action: 'CREATE', module: 'UNIFORMS', recordId: doc._id, recordLabel: `${doc.name} (${doc.size})`, newValue: doc.toObject() }));
   res.status(201).json({ success: true, item: doc });
 });
 
@@ -113,7 +115,7 @@ export const updateItem = asyncHandler(async (req, res) => {
   await doc.save();
   const changes = diffObjects(before, doc.toObject(), allowed);
   if (changes) {
-    await recordAudit({
+    await recordAudit(withBranch(req, {
       user: req.user,
       action: 'UPDATE',
       module: 'UNIFORMS',
@@ -122,7 +124,7 @@ export const updateItem = asyncHandler(async (req, res) => {
       oldValue: Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v.from])),
       newValue: Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v.to])),
       reason: req.body.reason || '',
-    });
+    }));
   }
   res.json({ success: true, item: doc });
 });
@@ -134,8 +136,8 @@ export const recordStockTransaction = asyncHandler(async (req, res) => {
   const { type, quantity, date, reason } = req.body;
   if (type === 'ISSUED') throw new ApiError(400, 'Use the uniform distribution page to issue uniforms to students');
 
-  const tx = await stockTx({ uniformItem: item, type, quantity, date, reason }, req.user);
-  await recordAudit({
+  const tx = await stockTx({ uniformItem: item, type, quantity, date, reason }, req);
+  await recordAudit(withBranch(req, {
     user: req.user,
     action: type,
     module: 'UNIFORMS',
@@ -144,7 +146,7 @@ export const recordStockTransaction = asyncHandler(async (req, res) => {
     oldValue: { stock: tx.balanceAfter - (type === 'RECEIVED' ? tx.quantity : -tx.quantity) },
     newValue: { stock: tx.balanceAfter },
     reason: reason || '',
-  });
+  }));
   res.status(201).json({ success: true, item, transaction: tx });
 });
 
@@ -168,19 +170,30 @@ export const listStockTransactions = asyncHandler(async (req, res) => {
 
 export const issueToStudent = asyncHandler(async (req, res) => {
   const { student: studentRef, academicYear, term, items, notes } = req.body;
-  if (!studentRef || !items?.length) throw new ApiError(400, 'Student and at least one item are required');
+  if (!studentRef || !Array.isArray(items) || !items.length) throw new ApiError(400, 'Student and at least one item are required');
+  if (!mongoose.isValidObjectId(studentRef)) throw new ApiError(400, 'Invalid student identifier');
 
-  const student = await Student.findById(studentRef).populate('class', 'name').populate('academicYear', 'name');
+  const student = await Student.findOne(branchFilter(req, { _id: studentRef })).populate('class', 'name').populate('academicYear', 'name');
   if (!student) throw new ApiError(404, 'This student does not exist');
+  if (!student.academicYear) throw new ApiError(400, 'This student has no valid academic year');
 
   const yearId = academicYear || student.academicYear._id;
   const termName = term || student.term;
+  if (String(yearId) !== String(student.academicYear._id) || termName !== student.term) {
+    throw new ApiError(400, 'Uniform issuance must match the student academic year and term');
+  }
 
   const lineItems = [];
+  const quantities = new Map();
   for (const line of items) {
-    const item = await UniformItem.findById(line.uniformItem);
+    if (!mongoose.isValidObjectId(line?.uniformItem)) throw new ApiError(400, 'Invalid uniform item identifier');
+    const quantity = Number(line.quantity);
+    if (!Number.isInteger(quantity) || quantity <= 0) throw new ApiError(400, 'Uniform quantity must be a positive whole number');
+    quantities.set(String(line.uniformItem), (quantities.get(String(line.uniformItem)) || 0) + quantity);
+  }
+  for (const [uniformItemId, qty] of quantities) {
+    const item = await UniformItem.findOne(branchFilter(req, { _id: uniformItemId, status: 'ACTIVE' }));
     if (!item) throw new ApiError(404, 'Uniform item not found');
-    const qty = Number(line.quantity) || 1;
     if (qty > item.quantityRemaining) {
       throw new ApiError(400, `Insufficient stock for ${item.name} (${item.size}): available ${item.quantityRemaining}`);
     }
@@ -188,7 +201,7 @@ export const issueToStudent = asyncHandler(async (req, res) => {
   }
 
   for (const line of lineItems) {
-    await stockTx({ uniformItem: line._item, type: 'ISSUED', quantity: line.quantity, reason: `Issued to ${student.studentId}` }, req.user);
+    await stockTx({ uniformItem: line._item, type: 'ISSUED', quantity: line.quantity, reason: `Issued to ${student.studentId}` }, req);
   }
 
   const doc = await UniformIssuance.create(withBranch(req, {
@@ -200,23 +213,23 @@ export const issueToStudent = asyncHandler(async (req, res) => {
     issuedBy: req.user._id,
   }));
 
-  await recordAudit({
+  await recordAudit(withBranch(req, {
     user: req.user,
     action: 'ISSUE_UNIFORMS',
     module: 'UNIFORMS',
     recordId: doc._id,
     recordLabel: `${student.studentId} - ${student.firstName} ${student.lastName}`,
     newValue: { items: lineItems.map((l) => `${l.name} (${l.size}) x${l.quantity}`) },
-  });
+  }));
 
-  await notify({
+  await notify(withBranch(req, {
     title: 'Uniforms issued',
     message: `Uniforms issued to ${student.firstName} ${student.lastName} (${student.studentId})`,
     type: 'UNIFORM',
     relatedRecord: { module: 'uniforms', id: String(doc._id) },
     createdBy: req.user._id,
     audienceRoles: ['SUPER_ADMIN', 'ACCOUNTANT'],
-  });
+  }));
 
   const populated = await doc.populate('issuedBy', 'fullName username');
   res.status(201).json({ success: true, item: populated });
@@ -249,11 +262,12 @@ export const verifyStudent = asyncHandler(async (req, res) => {
     .populate('class', 'name')
     .populate('academicYear', 'name');
   if (!student) throw new ApiError(404, 'Student not found');
+  if (!student.academicYear) throw new ApiError(400, 'This student has no valid academic year');
 
   const [packageItems, entitlements, issuances] = await Promise.all([
-    UniformItem.find({ status: 'ACTIVE' }).sort({ createdAt: 1 }),
-    UniformEntitlement.find({ student: student._id, academicYear: student.academicYear._id, term: student.term }),
-    UniformIssuance.find({ student: student._id, academicYear: student.academicYear._id, term: student.term }).sort('-createdAt'),
+    UniformItem.find(branchFilter(req, { status: 'ACTIVE' })).sort({ createdAt: 1 }),
+    UniformEntitlement.find(branchFilter(req, { student: student._id, academicYear: student.academicYear._id, term: student.term })),
+    UniformIssuance.find(branchFilter(req, { student: student._id, academicYear: student.academicYear._id, term: student.term })).sort('-createdAt'),
   ]);
 
   const entByItem = new Map(entitlements.map((e) => [String(e.uniformItem), e]));
@@ -307,14 +321,15 @@ export const studentUniformBalance = asyncHandler(async (req, res) => {
     .populate('class', 'name')
     .populate('academicYear', 'name');
   if (!student) throw new ApiError(404, 'Student not found');
+  if (!student.academicYear) throw new ApiError(400, 'This student has no valid academic year');
 
   const academicYearId = student.academicYear?._id || student.academicYear;
 
   const [items, entitlements, paidAgg] = await Promise.all([
-    UniformItem.find({ status: 'ACTIVE' }).sort({ createdAt: 1, _id: 1 }),
-    UniformEntitlement.find({ student: student._id, academicYear: academicYearId, term: student.term }),
+    UniformItem.find(branchFilter(req, { status: 'ACTIVE' })).sort({ createdAt: 1, _id: 1 }),
+    UniformEntitlement.find(branchFilter(req, { student: student._id, academicYear: academicYearId, term: student.term })),
     Payment.aggregate([
-      { $match: { student: student._id, academicYear: academicYearId, term: student.term, feeType: 'UNIFORM', status: 'ACTIVE' } },
+      { $match: branchFilter(req, { student: student._id, academicYear: academicYearId, term: student.term, feeType: 'UNIFORM', status: 'ACTIVE' }) },
       { $group: { _id: null, total: { $sum: '$amount' } } },
     ]),
   ]);
@@ -356,7 +371,7 @@ export const distributionReport = asyncHandler(async (req, res) => {
   if (req.query.term) filter.term = req.query.term;
 
   const [packageItems, entAgg, issAgg] = await Promise.all([
-    UniformItem.find({ status: 'ACTIVE' }),
+    UniformItem.find(branchFilter(req, { status: 'ACTIVE' })),
     UniformEntitlement.aggregate([
       ...(Object.keys(filter).length ? [{ $match: filter }] : []),
       { $group: { _id: '$uniformItem', paidCount: { $sum: 1 }, paidValue: { $sum: '$amountCovered' } } },

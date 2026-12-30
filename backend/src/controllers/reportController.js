@@ -7,15 +7,20 @@ import asyncHandler from '../utils/asyncHandler.js';
 import ApiError from '../utils/ApiError.js';
 import { batchFeeSummaries, getStudentFeeSummary } from '../services/feeService.js';
 import { resolveYearTerm } from './dashboardController.js';
-import { branchFilter, withBranch } from '../utils/branch.js';
+import { branchFilter } from '../utils/branch.js';
 
 function dateRangeFilter(req) {
   const filter = branchFilter(req);
   if (req.query.dateFrom || req.query.dateTo) {
     filter.paymentDate = {};
-    if (req.query.dateFrom) filter.paymentDate.$gte = new Date(req.query.dateFrom);
+    if (req.query.dateFrom) {
+      const from = new Date(req.query.dateFrom);
+      if (Number.isNaN(from.getTime())) throw new ApiError(400, 'Invalid start date');
+      filter.paymentDate.$gte = from;
+    }
     if (req.query.dateTo) {
       const to = new Date(req.query.dateTo);
+      if (Number.isNaN(to.getTime())) throw new ApiError(400, 'Invalid end date');
       to.setHours(23, 59, 59, 999);
       filter.paymentDate.$lte = to;
     }
@@ -24,14 +29,14 @@ function dateRangeFilter(req) {
 }
 
 async function basePaymentMatch(req) {
-  const { year, term } = await resolveYearTerm(req.query);
-  const match = { status: 'ACTIVE' };
+  const { year, term } = await resolveYearTerm(req.query, req);
+  const match = branchFilter(req, { status: 'ACTIVE' });
   if (year) match.academicYear = year._id;
   if (term && !req.query.allTerms) match.term = term;
   if (req.query.feeType) match.feeType = req.query.feeType;
   if (req.query.paymentMethod) match.paymentMethod = req.query.paymentMethod;
   if (req.query.class) {
-    const students = await Student.find({ class: req.query.class }).select('_id');
+    const students = await Student.find(branchFilter(req, { class: req.query.class })).select('_id');
     match.student = { $in: students.map((s) => s._id) };
   }
   return { match: { ...match, ...dateRangeFilter(req) }, year, term };
@@ -88,12 +93,11 @@ export const breakdown = asyncHandler(async (req, res) => {
 });
 
 export const outstandingBalances = asyncHandler(async (req, res) => {
-  const { year, term } = await resolveYearTerm(req.query);
-  const filter = { status: 'ACTIVE' };
+  const { year, term } = await resolveYearTerm(req.query, req);
+  const filter = branchFilter(req, { status: 'ACTIVE' });
   if (year) filter.academicYear = year._id;
   if (term) filter.term = term;
   if (req.query.class) filter.class = req.query.class;
-  if (req.query.status) filter.status = req.query.status;
 
   const students = await Student.find(filter).populate('class', 'name').populate('academicYear', 'name');
   const summaries = await batchFeeSummaries(students);
@@ -125,12 +129,13 @@ export const outstandingBalances = asyncHandler(async (req, res) => {
 });
 
 export const studentStatement = asyncHandler(async (req, res) => {
-  const student = await Student.findById(req.params.studentId)
+  if (!mongoose.isValidObjectId(req.params.studentId)) throw new ApiError(404, 'Student not found');
+  const student = await Student.findOne(branchFilter(req, { _id: req.params.studentId }))
     .populate('class', 'name')
     .populate('academicYear', 'name');
   if (!student) throw new ApiError(404, 'Student not found');
 
-  const filter = { student: student._id, status: { $ne: 'VOID' } };
+  const filter = branchFilter(req, { student: student._id, status: { $ne: 'VOID' } });
   if (req.query.academicYear) filter.academicYear = req.query.academicYear;
   if (req.query.term) filter.term = req.query.term;
 
@@ -143,11 +148,14 @@ export const studentStatement = asyncHandler(async (req, res) => {
 });
 
 export const uniformReport = asyncHandler(async (req, res) => {
-  const { year, term } = await resolveYearTerm(req.query);
-  const match = {};
+  const { year, term } = await resolveYearTerm(req.query, req);
+  const match = branchFilter(req);
   if (year) match.academicYear = year._id;
   if (term) match.term = term;
-  if (req.query.student) match.student = new mongoose.Types.ObjectId(req.query.student);
+  if (req.query.student) {
+    if (!mongoose.isValidObjectId(req.query.student)) throw new ApiError(400, 'Invalid student identifier');
+    match.student = new mongoose.Types.ObjectId(req.query.student);
+  }
 
   const uniformPayments = await Payment.aggregate([
     { $match: { ...match, feeType: 'UNIFORM', status: 'ACTIVE' } },
@@ -166,7 +174,7 @@ export const uniformReport = asyncHandler(async (req, res) => {
     { $sort: { name: 1 } },
   ]);
 
-  const stock = await UniformItem.find({ status: 'ACTIVE' }).sort({ name: 1, size: 1 });
+  const stock = await UniformItem.find(branchFilter(req, { status: 'ACTIVE' })).sort({ name: 1, size: 1 });
   const collected = uniformPayments.reduce((a, r) => a + r.total, 0);
 
   res.json({
@@ -184,8 +192,8 @@ export const uniformReport = asyncHandler(async (req, res) => {
 });
 
 export const feeStructuresReport = asyncHandler(async (req, res) => {
-  const { year, term } = await resolveYearTerm(req.query);
-  const filter = { status: 'ACTIVE' };
+  const { year, term } = await resolveYearTerm(req.query, req);
+  const filter = branchFilter(req, { status: 'ACTIVE' });
   if (year) filter.academicYear = year._id;
   if (term) filter.term = term;
 

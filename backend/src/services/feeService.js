@@ -31,7 +31,7 @@ export async function mealsRequiredFor(student) {
   if (!student.eatsAtSchool) return 0;
   const override = feeOverrideFor(student, 'MEALS');
   if (override !== null) return override;
-  const value = await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT);
+  const value = await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT, student.branch?._id || student.branch || null);
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : MEALS_FEE_PER_TERM_DEFAULT;
 }
@@ -75,7 +75,7 @@ async function obligationsFor(student) {
   const mealsStandard =
     mealsOverride === null
       ? mealsRequired
-      : Number(await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT)) || MEALS_FEE_PER_TERM_DEFAULT;
+      : Number(await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT, student.branch?._id || student.branch || null)) || MEALS_FEE_PER_TERM_DEFAULT;
   const obligations = [];
   if (mealsRequired > 0) {
     obligations.push({ feeType: 'MEALS', required: mealsRequired, standardAmount: mealsStandard });
@@ -195,7 +195,8 @@ export async function batchFeeSummaries(students) {
   const result = new Map();
   if (!students.length) return result;
 
-  const mealSetting = await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT);
+  const studentBranch = students[0]?.branch?._id || students[0]?.branch || null;
+  const mealSetting = await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT, studentBranch);
   const mealsPerTerm = Number.isFinite(Number(mealSetting)) && Number(mealSetting) > 0 ? Number(mealSetting) : MEALS_FEE_PER_TERM_DEFAULT;
 
   const combos = new Map();
@@ -318,7 +319,9 @@ export async function refreshUniformEntitlements({ student, academicYear, term, 
   ]);
   const totalPaid = paidAgg[0]?.total || 0;
 
-  const existing = await UniformEntitlement.find({ student: student._id, academicYear: academicYearId, term }).sort({ createdAt: 1 });
+  const branch = student.branch?._id || student.branch || null;
+  const branchMatch = branch ? { branch } : {};
+  const existing = await UniformEntitlement.find({ ...branchMatch, student: student._id, academicYear: academicYearId, term }).sort({ createdAt: 1 });
   let covered = existing.reduce((sum, e) => sum + e.amountCovered, 0);
 
   // Revoke coverage from the most recent entitlements when payments are reversed/edited.
@@ -340,7 +343,7 @@ export async function refreshUniformEntitlements({ student, academicYear, term, 
   let remaining = totalPaid - covered;
   if (remaining <= 0) return [];
 
-  const items = await UniformItem.find({ status: 'ACTIVE' }).sort({ createdAt: 1, _id: 1 });
+  const items = await UniformItem.find({ ...branchMatch, status: 'ACTIVE' }).sort({ createdAt: 1, _id: 1 });
   const byItem = new Map(existing.map((e) => [String(e.uniformItem), e]));
   const created = [];
 
@@ -362,6 +365,7 @@ export async function refreshUniformEntitlements({ student, academicYear, term, 
     const amount = Math.min(item.price, remaining);
     if (amount <= 0) break;
     const doc = await UniformEntitlement.create({
+      ...branchMatch,
       student: student._id,
       academicYear: academicYearId,
       term,

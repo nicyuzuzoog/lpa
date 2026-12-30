@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import config from './config/index.js';
+import Branch from './models/Branch.js';
 import User from './models/User.js';
 import SchoolClass from './models/SchoolClass.js';
 import AcademicYear from './models/AcademicYear.js';
@@ -23,21 +24,21 @@ const SYSTEM_USERS = [
     fullName: 'System Administrator',
     username: 'nicjbdede@gmail.com',
     email: 'nicjbdede@gmail.com',
-    password: 'admin12345',
+    password: process.env.SEED_SUPER_ADMIN_PASSWORD || '',
     role: 'SUPER_ADMIN',
   },
   {
     fullName: 'School Accountant',
     username: 'karizaallen@gmail.com',
     email: 'karizaallen@gmail.com',
-    password: 'kariza@12345',
+    password: process.env.SEED_ACCOUNTANT_PASSWORD || '',
     role: 'ACCOUNTANT',
   },
   {
     fullName: 'Big Boss',
     username: 'dushimedavid115@gmail.com',
     email: 'dushimedavid115@gmail.com',
-    password: 'dushimimanad12345',
+    password: process.env.SEED_BIG_BOSS_PASSWORD || '',
     role: 'BIG_BOSS',
   },
 ];
@@ -75,8 +76,8 @@ const MATERIALS_P45 = [
 // ============================================================================
 // The uniform dataset: unit price plus the pieces received (yakiriwe), issued
 // (yatanzwe) and remaining (yasigaye). These 8 articles are the ONLY uniform
-// items in the system. Any uniform data found in the database that is not
-// exactly this report is removed and replaced by it (STEP 5).
+// items in the initial Rulindo seed. The report is loaded only into an empty
+// inventory; later runs preserve operational stock and its transaction history.
 //   value(FRW) = unit price x pieces, in every column of the report.
 const UNIFORM_STOCK = [
   { name: 'Amajipo (Uniforme)', price: 5000, received: 30, issued: 20, remaining: 10 }, // 150,000 / 100,000 / 50,000
@@ -950,6 +951,9 @@ async function run() {
   console.log('[seed] Connected to MongoDB');
   console.log(`[seed] Seeding "${mongoose.connection.name}" additively (existing data is preserved)`);
 
+  const branch = await Branch.findOne({ code: 'RULINDO', status: 'ACTIVE' });
+  if (!branch) throw new Error('The active RULINDO branch was not found. Run the branch migration first.');
+
   // STEP 1: SYSTEM USERS — only the accounts that do not exist yet are created.
   let admin = null;
   for (const u of SYSTEM_USERS) {
@@ -959,11 +963,13 @@ async function run() {
       if (u.role === 'SUPER_ADMIN') admin = existing;
       continue;
     }
-    const created = await User.create(u);
+    if (u.password.length < 6) throw new Error(`Set the matching seed password environment variable before creating ${u.role}.`);
+    const globalRole = ['SUPER_ADMIN', 'BIG_BOSS'].includes(u.role);
+    const created = await User.create({ ...u, branch: globalRole ? null : branch._id });
     if (u.role === 'SUPER_ADMIN') admin = created;
     console.log(`[seed] created ${u.role} -> ${u.email}`);
   }
-  if (!admin) admin = (await User.findOne({ role: 'SUPER_ADMIN' })) || (await User.findOne({}));
+  if (!admin) admin = (await User.findOne({ role: 'SUPER_ADMIN' })) || (await User.findOne({ branch: branch._id }));
   if (!admin) {
     console.error('[seed] No user available to attribute stock movements to');
     process.exit(1);
@@ -973,9 +979,10 @@ async function run() {
   const classIds = {};
   let order = 1;
   for (const name of Object.keys(CLASS_FEES)) {
-    let cls = await SchoolClass.findOne({ name });
+    let cls = await SchoolClass.findOne({ branch: branch._id, name });
     if (!cls) {
       cls = await SchoolClass.create({
+        branch: branch._id,
         name,
         level: name.startsWith('N') ? 'NURSERY' : 'PRIMARY',
         order,
@@ -987,9 +994,10 @@ async function run() {
   }
   console.log('[seed] School classes ready');
 
-  let year = await AcademicYear.findOne({ name: '2026-2027' });
+  let year = await AcademicYear.findOne({ branch: branch._id, name: '2026-2027' });
   if (!year) {
     year = await AcademicYear.create({
+      branch: branch._id,
       name: '2026-2027',
       startDate: new Date('2026-09-01'),
       endDate: new Date('2027-08-31'),
@@ -1016,7 +1024,7 @@ async function run() {
       ];
       for (const [feeType, amount] of entries) {
         const res = await FeeStructure.updateOne(
-          { academicYear: year._id, term, class: classIds[name], feeType },
+          { branch: branch._id, academicYear: year._id, term, class: classIds[name], feeType },
           { $setOnInsert: { requiredAmount: amount, status: 'ACTIVE' } },
           { upsert: true }
         );
@@ -1028,9 +1036,9 @@ async function run() {
 
   let itemsAdded = 0;
   const ensureFeeItem = async (doc) => {
-    const exists = await FeeItem.findOne({ category: doc.category, name: doc.name });
+    const exists = await FeeItem.findOne({ branch: branch._id, category: doc.category, name: doc.name });
     if (exists) return;
-    await FeeItem.create(doc);
+    await FeeItem.create({ ...doc, branch: branch._id });
     itemsAdded++;
   };
   for (const m of MATERIALS) {
@@ -1050,38 +1058,15 @@ async function run() {
   // stock side (same articles, same unit prices).
   console.log(`[seed] Fee items: ${itemsAdded} added, existing ones kept`);
 
-  // STEP 5: UNIFORM STOCK — RAPORO Y'IMYENDA (received / issued / remaining)
-  // The report is the one and only uniform dataset. When the database holds
-  // anything else (the previous articles, or no uniform at all) every uniform
-  // record is removed first and this report is loaded instead, because
-  // issuances and entitlements all point at the old items. When the report is
-  // already in place, the movements recorded through the app since then are
-  // kept untouched.
-  const targetNames = UNIFORM_STOCK.map((s) => s.name);
-  const currentNames = (await UniformItem.find({}, 'name')).map((i) => i.name);
-  const sameDataset =
-    currentNames.length === targetNames.length && targetNames.every((n) => currentNames.includes(n));
+  // STEP 5: UNIFORM STOCK — initialize the report only when this branch has no
+  // stock yet. Never erase operational stock, issuances, or entitlements.
+  const currentItems = await UniformItem.find({ branch: branch._id }, 'name');
 
   const stockState = new Map();
-  let uniformReset = false;
+  let uniformInitialized = false;
 
-  if (!sameDataset) {
-    const [oldItems, oldMovements, oldIssuances, oldEntitlements] = await Promise.all([
-      UniformItem.countDocuments({}),
-      UniformStockTransaction.countDocuments({}),
-      UniformIssuance.countDocuments({}),
-      UniformEntitlement.countDocuments({}),
-    ]);
-    await Promise.all([
-      UniformEntitlement.deleteMany({}),
-      UniformIssuance.deleteMany({}),
-      UniformStockTransaction.deleteMany({}),
-      UniformItem.deleteMany({}),
-    ]);
-    uniformReset = true;
-    console.log(
-      `[seed] Previous uniform data removed (${oldItems} items, ${oldMovements} stock movements, ${oldIssuances} issuances, ${oldEntitlements} entitlements)`
-    );
+  if (!currentItems.length) {
+    uniformInitialized = true;
 
     const value = (s) => s.received * s.price;
     let receivedTotal = 0;
@@ -1094,6 +1079,7 @@ async function run() {
         console.warn(`[seed] WARNING report mismatch for ${s.name}: ${s.received} - ${s.issued} != ${s.remaining}`);
       }
       const item = await UniformItem.create({
+        branch: branch._id,
         name: s.name,
         gender: 'UNISEX',
         size: 'FREE',
@@ -1107,6 +1093,7 @@ async function run() {
 
       // Opening line: everything the report says was received (yakiriwe).
       await UniformStockTransaction.create({
+        branch: branch._id,
         uniformItem: item._id,
         type: 'RECEIVED',
         quantity: s.received,
@@ -1133,32 +1120,29 @@ async function run() {
       `[seed] Uniform report loaded: ${UNIFORM_STOCK.length} items - received ${receivedTotal} (${valueTotal.toLocaleString('en-US')} FRW), issued ${issuedTotal}, remaining ${remainingTotal}`
     );
   } else {
-    console.log('[seed] Uniform report already in the database - live stock kept as is');
+    console.log(`[seed] Existing uniform inventory (${currentItems.length} items) kept unchanged`);
   }
 
-  // The UNIFORM fee menu mirrors the report: stale rows (the old articles) are
-  // dropped and missing ones are added, so Fees and Stock never disagree.
-  const feeTargetNames = UNIFORM_FEE_ITEMS.map((u) => u.name);
-  const feeCurrentNames = (await FeeItem.find({ category: 'UNIFORM' }, 'name')).map((f) => f.name);
-  const feeMenuSame =
-    feeCurrentNames.length === feeTargetNames.length && feeTargetNames.every((n) => feeCurrentNames.includes(n));
-  if (!feeMenuSame) {
-    await FeeItem.deleteMany({ category: 'UNIFORM' });
-    const upperClassIds = [classIds.P4, classIds.P5];
-    const lowerClassIds = Object.entries(classIds)
-      .filter(([name]) => !UPPER_PRIMARY_CLASSES.has(name))
-      .map(([, id]) => id);
-    for (const u of UNIFORM_FEE_ITEMS) {
-      await FeeItem.create({
-        category: 'UNIFORM',
-        name: u.name,
-        price: u.price,
-        order: u.order,
-        classes: u.name === BALL_UPPER ? upperClassIds : u.name === BALL_LOWER ? lowerClassIds : [],
-      });
-    }
-    console.log(`[seed] Uniform fee menu rebuilt: ${UNIFORM_FEE_ITEMS.length} articles at the report's unit prices`);
+  // Add missing uniform fee rows without deleting or overwriting live records.
+  const feeCurrentNames = new Set((await FeeItem.find({ branch: branch._id, category: 'UNIFORM' }, 'name')).map((f) => f.name));
+  const upperClassIds = [classIds.P4, classIds.P5];
+  const lowerClassIds = Object.entries(classIds)
+    .filter(([name]) => !UPPER_PRIMARY_CLASSES.has(name))
+    .map(([, id]) => id);
+  let uniformFeeItemsAdded = 0;
+  for (const u of UNIFORM_FEE_ITEMS) {
+    if (feeCurrentNames.has(u.name)) continue;
+    await FeeItem.create({
+      branch: branch._id,
+      category: 'UNIFORM',
+      name: u.name,
+      price: u.price,
+      order: u.order,
+      classes: u.name === BALL_UPPER ? upperClassIds : u.name === BALL_LOWER ? lowerClassIds : [],
+    });
+    uniformFeeItemsAdded++;
   }
+  console.log(`[seed] Uniform fee items added: ${uniformFeeItemsAdded}; existing fee items kept`);
 
   // STEP 6: SETTINGS
   const defaults = {
@@ -1174,9 +1158,9 @@ async function run() {
   };
   let settingsAdded = 0;
   for (const [key, value] of Object.entries(defaults)) {
-    const existing = await Setting.findOne({ key });
+    const existing = await Setting.findOne({ branch: branch._id, key });
     if (existing) continue;
-    await Setting.set(key, value);
+    await Setting.set(key, value, branch._id);
     settingsAdded++;
   }
   console.log(`[seed] System settings: ${settingsAdded} added, existing ones kept`);
@@ -1185,7 +1169,7 @@ async function run() {
   // database has no students yet, so re-running the seed never duplicates it.
   // STEP 8 + STEP 9 (uniform entitlements and pick-ups) additionally run
   // whenever the uniform report had to replace older uniform data.
-  const hasStudents = (await Student.countDocuments()) > 0;
+  const hasStudents = (await Student.countDocuments({ branch: branch._id })) > 0;
   const rosterIndex = CLASS_ROSTERS.map((r) => ({
     ...r,
     _key: normalizeKey(r.name),
@@ -1270,8 +1254,8 @@ async function run() {
       mealByRecord.set(record, m);
     }
 
-    const receiptPrefix = await Setting.get('receipt_prefix', 'RCT');
-    const mealFeePerTerm = Number(await Setting.get('meal_fee_per_term', 40000)) || 40000;
+    const receiptPrefix = await Setting.get('receipt_prefix', 'RCT', branch._id);
+    const mealFeePerTerm = Number(await Setting.get('meal_fee_per_term', 40000, branch._id)) || 40000;
     let paymentCount = 0;
     let mealCount = 0;
     let mealTotal = 0;
@@ -1280,6 +1264,7 @@ async function run() {
     for (const record of rosterIndex) {
       const { firstName, lastName } = nameParts(record.name);
       const student = await Student.create({
+        branch: branch._id,
         studentId: `STU-2026-${pad(await nextSequence('student'), 4)}`,
         firstName,
         lastName,
@@ -1308,6 +1293,7 @@ async function run() {
       for (const item of plan) {
         if (item.amount <= 0) continue;
         const payment = await Payment.create({
+          branch: branch._id,
           receiptNumber: `${receiptPrefix}-${item.date.getFullYear()}-${pad(await nextSequence('receipt'), 6)}`,
           student: student._id,
           academicYear: year._id,
@@ -1337,6 +1323,7 @@ async function run() {
         const mealPaid = Math.min(meal.amount, mealFeePerTerm);
         const mealExcess = meal.amount - mealPaid;
         await Payment.create({
+          branch: branch._id,
           receiptNumber: `${receiptPrefix}-${mealDate.getFullYear()}-${pad(await nextSequence('receipt'), 6)}`,
           student: student._id,
           academicYear: year._id,
@@ -1375,13 +1362,12 @@ async function run() {
 
   // STEP 8: UNIFORM ENTITLEMENTS — what each child is entitled to according to
   // the uniform money they have paid. Runs whenever the students were loaded
-  // now, or whenever the report above replaced older uniform items (the old
-  // entitlements were deleted with them).
-  if (uniformReset || !hasStudents) {
+  // now, or whenever this run initialized an empty inventory.
+  if (uniformInitialized || !hasStudents) {
     entitlementCount = 0;
-    const uniformPayments = await Payment.find({ feeType: 'UNIFORM', status: 'ACTIVE' });
+    const uniformPayments = await Payment.find({ branch: branch._id, feeType: 'UNIFORM', status: 'ACTIVE' });
     for (const payment of uniformPayments) {
-      const student = await Student.findById(payment.student);
+      const student = await Student.findOne({ branch: branch._id, _id: payment.student });
       if (!student) continue;
       const created = await refreshUniformEntitlements({
         student,
@@ -1419,7 +1405,7 @@ async function run() {
       const cls = classIds[record.className];
       const { firstName, lastName } = nameParts(record.name);
       if (!cls || !firstName) return null;
-      return Student.findOne({ class: cls, firstName, lastName });
+      return Student.findOne({ branch: branch._id, class: cls, firstName, lastName });
     };
 
     for (const row of UNIFORM_TAKEN) {
@@ -1448,6 +1434,7 @@ async function run() {
       const write = async (type, qty, date, reason) => {
         running += type === 'RECEIVED' ? qty : -qty;
         await UniformStockTransaction.create({
+          branch: branch._id,
           uniformItem: st.item._id,
           type,
           quantity: qty,
@@ -1484,6 +1471,7 @@ async function run() {
   }
 
   const classCounts = await Student.aggregate([
+    { $match: { branch: branch._id } },
     { $group: { _id: '$class', count: { $sum: 1 } } },
     { $lookup: { from: 'schoolclasses', localField: '_id', foreignField: '_id', as: 'c' } },
     { $project: { name: { $arrayElemAt: ['$c.name', 0] }, count: 1 } },
@@ -1498,4 +1486,4 @@ async function run() {
 run().catch((err) => {
   console.error('[seed] Database seeding failed:', err);
   process.exit(1);
-}); 
+});

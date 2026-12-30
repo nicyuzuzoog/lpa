@@ -1,8 +1,10 @@
 import AuditLog from '../models/AuditLog.js';
 
-export async function recordAudit({ user, action, module, recordId = '', recordLabel = '', oldValue = null, newValue = null, reason = '' }) {
+export async function recordAudit({ branch, user, action, module, recordId = '', recordLabel = '', oldValue = null, newValue = null, reason = '' }) {
   try {
+    const auditBranch = branch ?? user?.branch?._id ?? user?.branch ?? null;
     await AuditLog.create({
+      branch: auditBranch || null,
       user: user?._id || user,
       action,
       module,

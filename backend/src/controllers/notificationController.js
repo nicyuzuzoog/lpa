@@ -10,32 +10,32 @@ import { branchFilter, withBranch } from '../utils/branch.js';
 
 export const list = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query, 20);
-  const filter = { audience: req.user._id };
+  const filter = branchFilter(req, { audience: req.user._id });
   if (req.query.unread === 'true') filter.readBy = { $ne: req.user._id };
   if (req.query.type) filter.type = req.query.type;
 
   const [items, total, unread] = await Promise.all([
     Notification.find(filter).sort('-createdAt').skip(skip).limit(limit),
     Notification.countDocuments(filter),
-    Notification.countDocuments({ audience: req.user._id, readBy: { $ne: req.user._id } }),
+    Notification.countDocuments(branchFilter(req, { audience: req.user._id, readBy: { $ne: req.user._id } })),
   ]);
 
   res.json({ success: true, items, total, unread, page, pages: Math.ceil(total / limit) });
 });
 
 export const unreadCount = asyncHandler(async (req, res) => {
-  const unread = await Notification.countDocuments({ audience: req.user._id, readBy: { $ne: req.user._id } });
+  const unread = await Notification.countDocuments(branchFilter(req, { audience: req.user._id, readBy: { $ne: req.user._id } }));
   res.json({ success: true, unread });
 });
 
 export const markRead = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Notification not found');
-  await Notification.updateOne({ _id: req.params.id, audience: req.user._id }, { $addToSet: { readBy: req.user._id } });
+  await Notification.updateOne(branchFilter(req, { _id: req.params.id, audience: req.user._id }), { $addToSet: { readBy: req.user._id } });
   res.json({ success: true });
 });
 
 export const markAllRead = asyncHandler(async (req, res) => {
-  await Notification.updateMany({ audience: req.user._id, readBy: { $ne: req.user._id } }, { $addToSet: { readBy: req.user._id } });
+  await Notification.updateMany(branchFilter(req, { audience: req.user._id, readBy: { $ne: req.user._id } }), { $addToSet: { readBy: req.user._id } });
   res.json({ success: true });
 });
 
@@ -52,14 +52,17 @@ export const sendReminder = asyncHandler(async (req, res) => {
     if (!wanted.length) throw new ApiError(400, 'Select a valid audience');
     audienceFilter.role = { $in: wanted };
   }
+  if (req.branchId) audienceFilter.$or = [{ branch: req.branchId }, { branch: null }];
 
   const recipients = await User.find(audienceFilter).select('_id');
   if (!recipients.length) throw new ApiError(400, 'There are no active users in the selected audience');
 
   let relatedRecord = { module: 'notifications', id: '' };
   let studentLabel = '';
-  if (student && mongoose.isValidObjectId(student)) {
-    const found = await Student.findById(student).select('studentId firstName lastName');
+  if (student) {
+    if (!mongoose.isValidObjectId(student)) throw new ApiError(400, 'Invalid student identifier');
+    const found = await Student.findOne(branchFilter(req, { _id: student })).select('studentId firstName lastName');
+    if (!found) throw new ApiError(404, 'Student not found in this branch');
     if (found) {
       relatedRecord = { module: 'students', id: String(found._id) };
       studentLabel = `${found.studentId} - ${found.firstName} ${found.lastName}`;
@@ -75,14 +78,14 @@ export const sendReminder = asyncHandler(async (req, res) => {
     createdBy: req.user._id,
   }));
 
-  await recordAudit({
+  await recordAudit(withBranch(req, {
     user: req.user,
     action: 'SEND',
     module: 'NOTIFICATIONS',
     recordId: doc._id,
     recordLabel: `${doc.title}${studentLabel ? ` (${studentLabel})` : ''}`,
     newValue: { recipients: recipients.length, roles: audienceFilter.role || 'ALL', message: text },
-  });
+  }));
 
   res.status(201).json({ success: true, item: doc, recipients: recipients.length });
 });

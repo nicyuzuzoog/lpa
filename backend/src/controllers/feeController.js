@@ -1,6 +1,8 @@
+import mongoose from 'mongoose';
 import FeeStructure, { FEE_TYPES } from '../models/FeeStructure.js';
 import FeeItem from '../models/FeeItem.js';
 import SchoolClass from '../models/SchoolClass.js';
+import AcademicYear from '../models/AcademicYear.js';
 import ApiError from '../utils/ApiError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { recordAudit, diffObjects } from '../services/auditService.js';
@@ -27,13 +29,22 @@ export const createStructure = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Academic year, term, class, fee type and amount are required');
   }
   if (!FEE_TYPES.includes(feeType)) throw new ApiError(400, 'Invalid fee type');
-  if (Number(requiredAmount) < 0) throw new ApiError(400, 'Amount cannot be negative');
+  const amount = Number(requiredAmount);
+  if (!Number.isFinite(amount) || amount < 0) throw new ApiError(400, 'Amount must be zero or more');
 
-  const dup = await FeeStructure.findOne({ academicYear, term, class: classId, feeType });
+  if (!mongoose.isValidObjectId(academicYear) || !mongoose.isValidObjectId(classId)) throw new ApiError(400, 'Select a valid academic year and class');
+  const [yearDoc, classDoc] = await Promise.all([
+    AcademicYear.findOne(branchFilter(req, { _id: academicYear })),
+    SchoolClass.findOne(branchFilter(req, { _id: classId })),
+  ]);
+  if (!yearDoc || !classDoc) throw new ApiError(400, 'Selected academic year and class must belong to this branch');
+  if (!(yearDoc.terms || []).some((t) => t.name === term)) throw new ApiError(400, 'Selected term does not belong to this academic year');
+
+  const dup = await FeeStructure.findOne(branchFilter(req, { academicYear, term, class: classId, feeType }));
   if (dup) throw new ApiError(409, 'A fee structure already exists for this class, term and fee type');
 
-  const doc = await FeeStructure.create(withBranch(req, { academicYear, term, class: classId, feeType, requiredAmount, status }));
-  await recordAudit({ user: req.user, action: 'CREATE', module: 'FEES', recordId: doc._id, recordLabel: feeType, newValue: doc.toObject() });
+  const doc = await FeeStructure.create(withBranch(req, { academicYear, term, class: classId, feeType, requiredAmount: amount, status }));
+  await recordAudit(withBranch(req, { user: req.user, action: 'CREATE', module: 'FEES', recordId: doc._id, recordLabel: feeType, newValue: doc.toObject() }));
   res.status(201).json({ success: true, item: await doc.populate([{ path: 'class', select: 'name' }, { path: 'academicYear', select: 'name' }]) });
 });
 
@@ -44,15 +55,22 @@ export const updateStructure = asyncHandler(async (req, res) => {
 
   const { requiredAmount, status, term } = req.body;
   if (requiredAmount !== undefined) {
-    if (Number(requiredAmount) < 0) throw new ApiError(400, 'Amount cannot be negative');
-    doc.requiredAmount = Number(requiredAmount);
+    const amount = Number(requiredAmount);
+    if (!Number.isFinite(amount) || amount < 0) throw new ApiError(400, 'Amount must be zero or more');
+    doc.requiredAmount = amount;
   }
   if (status) doc.status = status;
-  if (term) doc.term = term;
+  if (term) {
+    const yearDoc = await AcademicYear.findOne(branchFilter(req, { _id: doc.academicYear }));
+    if (!yearDoc || !(yearDoc.terms || []).some((t) => t.name === term)) {
+      throw new ApiError(400, 'Selected term does not belong to this academic year');
+    }
+    doc.term = term;
+  }
 
   await doc.save();
   const changes = diffObjects(before, doc.toObject(), ['requiredAmount', 'status', 'term']);
-  await recordAudit({
+  await recordAudit(withBranch(req, {
     user: req.user,
     action: 'UPDATE',
     module: 'FEES',
@@ -61,7 +79,7 @@ export const updateStructure = asyncHandler(async (req, res) => {
     oldValue: changes ? Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v.from])) : null,
     newValue: changes,
     reason: req.body.reason || '',
-  });
+  }));
   res.json({ success: true, item: await doc.populate([{ path: 'class', select: 'name' }, { path: 'academicYear', select: 'name' }]) });
 });
 
@@ -70,7 +88,7 @@ export const archiveStructure = asyncHandler(async (req, res) => {
   if (!doc) throw new ApiError(404, 'Fee structure not found');
   doc.status = 'INACTIVE';
   await doc.save();
-  await recordAudit({ user: req.user, action: 'ARCHIVE', module: 'FEES', recordId: doc._id, recordLabel: doc.feeType });
+  await recordAudit(withBranch(req, { user: req.user, action: 'ARCHIVE', module: 'FEES', recordId: doc._id, recordLabel: doc.feeType }));
   res.json({ success: true, item: doc });
 });
 
@@ -86,10 +104,16 @@ export const createItem = asyncHandler(async (req, res) => {
   const { category, name, price, classes, status, order } = req.body;
   if (!category || !name || price === undefined) throw new ApiError(400, 'Category, name and price are required');
   if (!['MATERIAL', 'UNIFORM'].includes(category)) throw new ApiError(400, 'Invalid category');
-  if (Number(price) < 0) throw new ApiError(400, 'Price cannot be negative');
+  if (!Number.isFinite(Number(price)) || Number(price) < 0) throw new ApiError(400, 'Price must be zero or more');
 
-  const doc = await FeeItem.create(withBranch(req, { category, name, price, classes: classes || [], status, order: order || 0 }));
-  await recordAudit({ user: req.user, action: 'CREATE', module: 'FEE_ITEMS', recordId: doc._id, recordLabel: doc.name, newValue: doc.toObject() });
+  const classIds = Array.isArray(classes) ? classes : [];
+  if (classIds.some((id) => !mongoose.isValidObjectId(id))) throw new ApiError(400, 'Invalid class in fee item');
+  if (classIds.length) {
+    const count = await SchoolClass.countDocuments(branchFilter(req, { _id: { $in: classIds } }));
+    if (count !== new Set(classIds.map(String)).size) throw new ApiError(400, 'All fee item classes must belong to this branch');
+  }
+  const doc = await FeeItem.create(withBranch(req, { category, name, price, classes: classIds, status, order: order || 0 }));
+  await recordAudit(withBranch(req, { user: req.user, action: 'CREATE', module: 'FEE_ITEMS', recordId: doc._id, recordLabel: doc.name, newValue: doc.toObject() }));
   res.status(201).json({ success: true, item: await doc.populate('classes', 'name') });
 });
 
@@ -101,16 +125,25 @@ export const updateItem = asyncHandler(async (req, res) => {
   const { name, price, classes, status, order } = req.body;
   if (name) doc.name = name;
   if (price !== undefined) {
-    if (Number(price) < 0) throw new ApiError(400, 'Price cannot be negative');
+    if (!Number.isFinite(Number(price)) || Number(price) < 0) throw new ApiError(400, 'Price must be zero or more');
     doc.price = Number(price);
   }
-  if (classes) doc.classes = classes;
+  if (classes !== undefined) {
+    if (!Array.isArray(classes) || classes.some((id) => !mongoose.isValidObjectId(id))) {
+      throw new ApiError(400, 'Fee item classes must be a list of valid class identifiers');
+    }
+    if (classes.length) {
+      const count = await SchoolClass.countDocuments(branchFilter(req, { _id: { $in: classes } }));
+      if (count !== new Set(classes.map(String)).size) throw new ApiError(400, 'All fee item classes must belong to this branch');
+    }
+    doc.classes = [...new Set(classes.map(String))];
+  }
   if (status) doc.status = status;
   if (order !== undefined) doc.order = order;
 
   await doc.save();
   const changes = diffObjects(before, doc.toObject(), ['name', 'price', 'classes', 'status', 'order']);
-  await recordAudit({
+  await recordAudit(withBranch(req, {
     user: req.user,
     action: 'UPDATE',
     module: 'FEE_ITEMS',
@@ -119,7 +152,7 @@ export const updateItem = asyncHandler(async (req, res) => {
     oldValue: changes ? Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v.from])) : null,
     newValue: changes,
     reason: req.body.reason || '',
-  });
+  }));
   res.json({ success: true, item: await doc.populate('classes', 'name') });
 });
 
@@ -128,15 +161,15 @@ export const archiveItem = asyncHandler(async (req, res) => {
   if (!doc) throw new ApiError(404, 'Fee item not found');
   doc.status = 'INACTIVE';
   await doc.save();
-  await recordAudit({ user: req.user, action: 'ARCHIVE', module: 'FEE_ITEMS', recordId: doc._id, recordLabel: doc.name });
+  await recordAudit(withBranch(req, { user: req.user, action: 'ARCHIVE', module: 'FEE_ITEMS', recordId: doc._id, recordLabel: doc.name }));
   res.json({ success: true, item: doc });
 });
 
 // Validates that configured MATERIAL / UNIFORM component totals match the class fee structure.
 export const validateTotals = asyncHandler(async (req, res) => {
-  const classes = await SchoolClass.find({ status: 'ACTIVE' }).sort({ order: 1 });
-  const structures = await FeeStructure.find({ status: 'ACTIVE', feeType: { $in: ['MATERIALS', 'UNIFORM'] } }).populate('class', 'name');
-  const items = await FeeItem.find({ status: 'ACTIVE' });
+  const classes = await SchoolClass.find(branchFilter(req, { status: 'ACTIVE' })).sort({ order: 1 });
+  const structures = await FeeStructure.find(branchFilter(req, { status: 'ACTIVE', feeType: { $in: ['MATERIALS', 'UNIFORM'] } })).populate('class', 'name');
+  const items = await FeeItem.find(branchFilter(req, { status: 'ACTIVE' }));
 
   const results = [];
   for (const cls of classes) {

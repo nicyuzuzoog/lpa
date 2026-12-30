@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import Student from '../models/Student.js';
 import Payment from '../models/Payment.js';
+import AcademicYear from '../models/AcademicYear.js';
+import SchoolClass from '../models/SchoolClass.js';
 import ApiError from '../utils/ApiError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { parsePagination, nextSequence, pad } from '../utils/sequence.js';
@@ -8,6 +10,7 @@ import { recordAudit, diffObjects } from '../services/auditService.js';
 import { notify } from '../services/notificationService.js';
 import { batchFeeSummaries, getStudentFeeSummary, paymentStatusFor } from '../services/feeService.js';
 import { branchFilter, withBranch } from '../utils/branch.js';
+import { escapeRegex } from '../utils/regex.js';
 
 // Accepts the per-student fee overrides (discounts) sent by the client:
 // { MATERIALS: 20000, SCHOOL_FEES: null, ... }. Values are null (standard
@@ -85,6 +88,18 @@ export const createStudent = asyncHandler(async (req, res) => {
   if (!firstName || !lastName || !gender || !classId || !academicYear || !term) {
     throw new ApiError(400, 'First name, last name, gender, class, academic year and term are required');
   }
+  if (studentId !== undefined && typeof studentId !== 'string') throw new ApiError(400, 'Student ID must be text');
+
+  if (!mongoose.isValidObjectId(classId) || !mongoose.isValidObjectId(academicYear)) {
+    throw new ApiError(400, 'Select a valid class and academic year');
+  }
+  const [classDoc, yearDoc] = await Promise.all([
+    SchoolClass.findOne(branchFilter(req, { _id: classId })),
+    AcademicYear.findOne(branchFilter(req, { _id: academicYear })),
+  ]);
+  if (!classDoc) throw new ApiError(400, 'Selected class is not available in this branch');
+  if (!yearDoc) throw new ApiError(400, 'Selected academic year is not available in this branch');
+  if (!(yearDoc.terms || []).some((t) => t.name === term)) throw new ApiError(400, 'Selected term does not belong to this academic year');
 
   const feeOverrides = sanitizeFeeOverrides(req.body.feeOverrides);
 
@@ -155,7 +170,7 @@ export const listMealStudents = asyncHandler(async (req, res) => {
   }
   if (req.query.term) filter.term = req.query.term;
   if (req.query.search) {
-    const rx = new RegExp(String(req.query.search).trim(), 'i');
+    const rx = new RegExp(escapeRegex(String(req.query.search).trim()), 'i');
     filter.$or = [{ firstName: rx }, { lastName: rx }, { studentId: rx }];
   }
 
@@ -213,6 +228,16 @@ export const updateStudent = asyncHandler(async (req, res) => {
       continue;
     }
     doc[key] = req.body[key] === '' && ['motherPhone', 'fatherPhone', 'photo', 'notes'].includes(key) ? '' : req.body[key];
+  }
+
+  if (['class', 'academicYear', 'term'].some((key) => req.body[key] !== undefined)) {
+    const [classDoc, yearDoc] = await Promise.all([
+      SchoolClass.findOne(branchFilter(req, { _id: doc.class })),
+      AcademicYear.findOne(branchFilter(req, { _id: doc.academicYear })),
+    ]);
+    if (!classDoc) throw new ApiError(400, 'Selected class is not available in this branch');
+    if (!yearDoc) throw new ApiError(400, 'Selected academic year is not available in this branch');
+    if (!(yearDoc.terms || []).some((t) => t.name === doc.term)) throw new ApiError(400, 'Selected term does not belong to this academic year');
   }
 
   // Per-student discounts: merge so a single fee can be changed without

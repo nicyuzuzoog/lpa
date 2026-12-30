@@ -1,28 +1,35 @@
 ﻿import mongoose from 'mongoose';
 import User, { ROLES } from '../models/User.js';
+import Branch from '../models/Branch.js';
 import ApiError from '../utils/ApiError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { parsePagination } from '../utils/sequence.js';
 import { recordAudit, diffObjects } from '../services/auditService.js';
 import { notify } from '../services/notificationService.js';
 import { branchFilter, withBranch } from '../utils/branch.js';
+import { escapeRegex } from '../utils/regex.js';
+
+function userFilter(req, extra = {}) {
+  const filter = branchFilter(req, extra);
+  const isGlobal = ['SUPER_ADMIN', 'BIG_BOSS'].includes(req.user.role);
+  if (isGlobal && req.branchId) {
+    delete filter.branch;
+    filter.$or = [{ branch: req.branchId }, { branch: null }];
+  }
+  return filter;
+}
 
 export const listUsers = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query);
-  const filter = branchFilter(req);
+  const filter = userFilter(req);
   if (req.query.search) {
-    const rx = new RegExp(String(req.query.search).trim(), 'i');
-    filter.$or = [{ fullName: rx }, { username: rx }, { email: rx }];
+    const rx = new RegExp(escapeRegex(String(req.query.search).trim()), 'i');
+    filter.$and = [...(filter.$and || []), { $or: [{ fullName: rx }, { username: rx }, { email: rx }] }];
   }
   if (req.query.role) filter.role = req.query.role;
   if (req.query.status) filter.status = req.query.status;
 
   // Global admins (SUPER_ADMIN/BIG_BOSS) can see global accounts too
-  const isGlobal = ['SUPER_ADMIN', 'BIG_BOSS'].includes(req.user.role);
-  if (isGlobal && !req.query.role && !req.query.search && !req.query.status) {
-    // keep branchFilter as-is (current branch)
-  }
-
   const [items, total] = await Promise.all([
     User.find(filter).sort('-createdAt').skip(skip).limit(limit),
     User.countDocuments(filter),
@@ -33,18 +40,24 @@ export const listUsers = asyncHandler(async (req, res) => {
 
 export const createUser = asyncHandler(async (req, res) => {
   const { fullName, username, password, role, email, branch } = req.body;
-  if (!fullName || !username || !password) throw new ApiError(400, 'Full name, username and password are required');
+  if (typeof fullName !== 'string' || typeof username !== 'string' || typeof password !== 'string' || !fullName.trim() || !username.trim() || !password) {
+    throw new ApiError(400, 'Full name, username and password are required');
+  }
   if (password.length < 6) throw new ApiError(400, 'Password must be at least 6 characters');
   if (!ROLES.includes(role)) throw new ApiError(400, 'Invalid role');
-  if (role === 'SUPER_ADMIN' && req.user.role !== 'SUPER_ADMIN') {
-    throw new ApiError(403, 'Only the Super Admin can create another Super Admin account');
+  if (['SUPER_ADMIN', 'BIG_BOSS'].includes(role) && req.user.role !== 'SUPER_ADMIN') {
+    throw new ApiError(403, 'Only the Super Admin can create a global administrator account');
   }
 
   const exists = await User.findOne({ username: username.toLowerCase().trim() });
   if (exists) throw new ApiError(409, 'This username is already taken');
 
   const isGlobalRole = ['SUPER_ADMIN', 'BIG_BOSS'].includes(role);
-  const assignedBranch = isGlobalRole ? null : (branch || req.branchId || null);
+  const isGlobalActor = ['SUPER_ADMIN', 'BIG_BOSS'].includes(req.user.role);
+  const assignedBranch = isGlobalRole ? null : (isGlobalActor ? (branch || req.branchId || null) : req.branchId || null);
+  if (assignedBranch && (!mongoose.isValidObjectId(assignedBranch) || !(await Branch.exists({ _id: assignedBranch, status: 'ACTIVE' })))) {
+    throw new ApiError(400, 'Select an active branch');
+  }
 
   const user = await User.create({
     fullName,
@@ -77,7 +90,7 @@ export const createUser = asyncHandler(async (req, res) => {
 
 export const updateUser = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'User not found');
-  const user = await User.findById(req.params.id);
+  const user = await User.findOne(userFilter(req, { _id: req.params.id }));
   if (!user) throw new ApiError(404, 'User not found');
 
   const { fullName, email, role, status, password, branch } = req.body;
@@ -96,6 +109,9 @@ export const updateUser = asyncHandler(async (req, res) => {
   if (branch !== undefined || role) {
     user.branch = isGlobalRole ? null : (branch || user.branch || req.branchId || null);
   }
+  if (user.branch && !(await Branch.exists({ _id: user.branch, status: 'ACTIVE' }))) {
+    throw new ApiError(400, 'Select an active branch');
+  }
 
   if (status) {
     if (!['ACTIVE', 'DISABLED'].includes(status)) throw new ApiError(400, 'Invalid status');
@@ -103,7 +119,7 @@ export const updateUser = asyncHandler(async (req, res) => {
     user.status = status;
   }
   if (password) {
-    if (password.length < 6) throw new ApiError(400, 'Password must be at least 6 characters');
+    if (typeof password !== 'string' || password.length < 6) throw new ApiError(400, 'Password must be at least 6 characters');
     user.password = password;
   }
 
@@ -135,7 +151,7 @@ export const updateUser = asyncHandler(async (req, res) => {
 
 export const deleteUser = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'User not found');
-  const user = await User.findById(req.params.id);
+  const user = await User.findOne(userFilter(req, { _id: req.params.id }));
   if (!user) throw new ApiError(404, 'User not found');
 
   if (req.user._id.equals(user._id)) throw new ApiError(400, 'You cannot delete your own account');

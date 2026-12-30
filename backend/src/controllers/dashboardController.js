@@ -44,7 +44,7 @@ async function studentStatusCounts(req, year, term) {
   }
 
   const yearMatch = year ? { academicYear: year._id } : {};
-  const mealFee = Number(await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT)) || MEALS_FEE_PER_TERM_DEFAULT;
+  const mealFee = Number(await Setting.get('meal_fee_per_term', MEALS_FEE_PER_TERM_DEFAULT, req.branchId)) || MEALS_FEE_PER_TERM_DEFAULT;
   const bMatch = req.branchId ? { branch: req.branchId } : {};
 
   const [feeAgg, payAgg] = await Promise.all([

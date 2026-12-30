@@ -13,6 +13,9 @@ import { recordAudit, diffObjects } from '../services/auditService.js';
 import { notify } from '../services/notificationService.js';
 import { allocatedPaidFor, batchFeeSummaries, feeOverrideFor, getStudentFeeSummary, mealsRequiredFor, paymentStatusFor, refreshUniformEntitlements } from '../services/feeService.js';
 import { branchFilter, withBranch } from '../utils/branch.js';
+import { escapeRegex } from '../utils/regex.js';
+
+const ALLOWED_FEE_TYPES = ['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'OTHER'];
 
 function normalizeDay(input) {
   const d = input instanceof Date ? input : new Date(input);
@@ -59,8 +62,8 @@ async function settledPaidFor(student, feeType, opts = {}) {
   return allocatedPaidFor(student, feeType, opts);
 }
 
-async function nextReceiptNumber(date = new Date()) {
-  const prefix = (await Setting.get('receipt_prefix', 'RCT')) || 'RCT';
+async function nextReceiptNumber(date = new Date(), branch = null) {
+  const prefix = (await Setting.get('receipt_prefix', 'RCT', branch)) || 'RCT';
   const seq = await nextSequence('receipt');
   const y = date.getFullYear();
   return `${prefix}-${y}-${pad(seq, 6)}`;
@@ -70,7 +73,7 @@ export const listPayments = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query);
   const filter = branchFilter(req);
 
-  if (req.query.receiptNumber) filter.receiptNumber = new RegExp(String(req.query.receiptNumber).trim(), 'i');
+  if (req.query.receiptNumber) filter.receiptNumber = new RegExp(escapeRegex(String(req.query.receiptNumber).trim()), 'i');
   if (req.query.student) filter.student = req.query.student;
   if (req.query.feeType) filter.feeType = req.query.feeType;
   if (req.query.paymentMethod) filter.paymentMethod = req.query.paymentMethod;
@@ -78,23 +81,27 @@ export const listPayments = asyncHandler(async (req, res) => {
   else filter.status = { $ne: 'VOID' };
   if (req.query.academicYear) filter.academicYear = req.query.academicYear;
   if (req.query.term) filter.term = req.query.term;
-  if (req.query.class) filter.class = req.query.class;
   if (req.query.dateFrom || req.query.dateTo) {
     filter.paymentDate = {};
-    if (req.query.dateFrom) filter.paymentDate.$gte = new Date(req.query.dateFrom);
+    if (req.query.dateFrom) {
+      const from = new Date(req.query.dateFrom);
+      if (Number.isNaN(from.getTime())) throw new ApiError(400, 'Invalid start date');
+      filter.paymentDate.$gte = from;
+    }
     if (req.query.dateTo) {
       const to = new Date(req.query.dateTo);
+      if (Number.isNaN(to.getTime())) throw new ApiError(400, 'Invalid end date');
       to.setHours(23, 59, 59, 999);
       filter.paymentDate.$lte = to;
     }
   }
   if (req.query.search) {
-    const rx = new RegExp(String(req.query.search).trim(), 'i');
+    const rx = new RegExp(escapeRegex(String(req.query.search).trim()), 'i');
     filter.$or = [{ receiptNumber: rx }];
   }
 
   if (req.query.class) {
-    const students = await Student.find({ class: req.query.class }).select('_id');
+    const students = await Student.find(branchFilter(req, { class: req.query.class })).select('_id');
     filter.student = { $in: [...students.map((s) => s._id), ...(filter.student ? [filter.student] : [])] };
   }
 
@@ -145,7 +152,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Enter the name of the person who paid');
   }
   for (const it of items) {
-    if (!it.feeType) throw new ApiError(400, 'Select a fee type for every payment line');
+    if (!ALLOWED_FEE_TYPES.includes(it.feeType)) throw new ApiError(400, 'Select a valid fee type for every payment line');
     if (!Number.isFinite(it.amount)) throw new ApiError(400, 'Payment amount is required');
     if (it.amount <= 0) throw new ApiError(400, 'Payment amount cannot be zero or negative');
     if (!Number.isInteger(it.amount)) throw new ApiError(400, 'Payment amount must be a whole number');
@@ -153,6 +160,7 @@ export const createPayment = asyncHandler(async (req, res) => {
 
   const student = await Student.findOne(branchFilter(req, { _id: studentRef })).populate('class', 'name').populate('academicYear', 'name');
   if (!student) throw new ApiError(404, 'This student does not exist');
+  if (!student.academicYear) throw new ApiError(400, 'This student has no valid academic year');
 
   if (req.body.academicYear && String(req.body.academicYear) !== String(student.academicYear._id)) {
     throw new ApiError(400, 'Payment academic year must match the student academic year');
@@ -241,7 +249,7 @@ export const createPayment = asyncHandler(async (req, res) => {
     const [feeType, amount] = entries[i];
     const receipt = i === 0 && req.body.receiptNumber
       ? String(req.body.receiptNumber).toUpperCase().trim()
-      : await nextReceiptNumber(payDate);
+      : await nextReceiptNumber(payDate, req.branchId);
     const doc = await Payment.create(withBranch(req, {
       receiptNumber: receipt,
       student: student._id,
@@ -330,14 +338,15 @@ export const getReceipt = asyncHandler(async (req, res) => {
   if (!doc) throw new ApiError(404, 'Payment not found');
 
   const student = await Student.findById(doc.student._id).populate('class', 'name').populate('academicYear', 'name');
+  if (!student) throw new ApiError(404, 'Student not found');
   const summary = await getStudentFeeSummary(student, { feeType: doc.feeType });
 
   const settings = {
-    schoolName: (await Setting.get('school_name', 'Light Peace Academy')) || 'Light Peace Academy',
-    schoolLogo: (await Setting.get('school_logo', '')) || '',
-    schoolAddress: (await Setting.get('school_address', '')) || '',
-    schoolPhone: (await Setting.get('school_phone', '')) || '',
-    schoolEmail: (await Setting.get('school_email', '')) || '',
+    schoolName: (await Setting.get('school_name', 'Light Peace Academy', req.branchId)) || 'Light Peace Academy',
+    schoolLogo: (await Setting.get('school_logo', '', req.branchId)) || '',
+    schoolAddress: (await Setting.get('school_address', '', req.branchId)) || '',
+    schoolPhone: (await Setting.get('school_phone', '', req.branchId)) || '',
+    schoolEmail: (await Setting.get('school_email', '', req.branchId)) || '',
   };
 
   res.json({
@@ -362,8 +371,9 @@ export const updatePayment = asyncHandler(async (req, res) => {
   const normalizedMethod = String(doc.paymentMethod || '').trim().toUpperCase();
   const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'BANK', 'OTHER'];
   if (!allowedMethods.includes(normalizedMethod)) throw new ApiError(400, 'Select a valid payment method');
+  if (req.body.feeType !== undefined && !ALLOWED_FEE_TYPES.includes(req.body.feeType)) throw new ApiError(400, 'Select a valid fee type');
   doc.paymentMethod = normalizedMethod;
-  if (Number(doc.amount) <= 0) throw new ApiError(400, 'Payment amount cannot be negative');
+  if (!Number.isFinite(Number(doc.amount)) || Number(doc.amount) <= 0) throw new ApiError(400, 'Payment amount must be greater than zero');
   if (!Number.isInteger(Number(doc.amount))) throw new ApiError(400, 'Payment amount must be a whole number');
   if (!String(doc.payerName || '').trim()) {
     throw new ApiError(400, 'Enter the name of the person who paid');
@@ -373,6 +383,7 @@ export const updatePayment = asyncHandler(async (req, res) => {
   if (!changes) throw new ApiError(400, 'No changes detected');
 
   const student = await Student.findById(doc.student);
+  if (!student) throw new ApiError(404, 'Student not found');
   const required = await requiredFor(student, doc.feeType);
   const otherPaid = await settledPaidFor(student, doc.feeType, { excludePaymentId: doc._id });
   doc.balanceBefore = required - otherPaid;
@@ -406,9 +417,9 @@ export const updatePayment = asyncHandler(async (req, res) => {
     changedBy: req.user._id,
   }));
 
-  if (doc.feeType === 'UNIFORM') {
+  if (before.feeType === 'UNIFORM' || doc.feeType === 'UNIFORM') {
     await UniformEntitlement.deleteMany({ payment: doc._id });
-    await refreshUniformEntitlements({ student, academicYear: doc.academicYear, term: doc.term, payment: doc });
+    await refreshUniformEntitlements({ student, academicYear: doc.academicYear, term: doc.term, payment: doc.feeType === 'UNIFORM' ? doc : null });
   }
 
   await recordAudit(withBranch(req, {
@@ -490,7 +501,7 @@ export const studentBalances = asyncHandler(async (req, res) => {
   if (req.query.academicYear) filter.academicYear = req.query.academicYear;
   if (req.query.term) filter.term = req.query.term;
   if (req.query.search) {
-    const rx = new RegExp(String(req.query.search).trim(), 'i');
+    const rx = new RegExp(escapeRegex(String(req.query.search).trim()), 'i');
     filter.$or = [{ firstName: rx }, { lastName: rx }, { studentId: rx }];
   }
 

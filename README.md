@@ -7,7 +7,7 @@ trail, and role-based access control.
 - **Frontend:** React (Vite) + Tailwind CSS 4 + React Router
 - **Backend:** Node.js + Express + MongoDB (Mongoose)
 - **Auth:** JWT (HTTP-only via Bearer header, stored in `localStorage` as `sms_token`) + bcrypt
-- **Roles:** `SUPER_ADMIN`, `ACCOUNTANT`, `BIG_BOSS`, `TEACHER` (permissions are enforced **server-side**)
+- **Roles:** `SUPER_ADMIN`, `ACCOUNTANT`, `BIG_BOSS` (permissions are enforced **server-side**)
 
 ```
 ┌─ frontend/  React SPA (Vite) ── /api proxy ─┐
@@ -27,7 +27,8 @@ trail, and role-based access control.
 cd backend
 cp .env.example .env        # then edit values
 npm install
-npm run seed                # creates default users, classes, fee structures, items
+npm run migrate:branches    # creates branch records and assigns legacy data
+npm run seed                # initializes Rulindo defaults and sample data
 npm run dev                 # http://localhost:5000
 ```
 
@@ -38,20 +39,13 @@ npm run dev                 # http://localhost:5000
 | `PORT`           | `5000`                               | API port                                     |
 | `MONGODB_URI`    | *(required)*                         | Mongo connection string                      |
 | `JWT_SECRET`     | *(required)*                         | Signing secret — keep it private in prod     |
-| `JWT_EXPIRES_IN` | `1d`                                 | Token lifetime                               |
+| `JWT_EXPIRES_IN` | `12h`                                | Token lifetime                               |
 | `CORS_ORIGIN`    | `http://localhost:5173`              | Comma-separated allowed origins              |
+| `SEED_SUPER_ADMIN_PASSWORD` | *(required only when seeding a new admin)* | Initial Super Admin password (6+ characters) |
+| `SEED_ACCOUNTANT_PASSWORD` | *(required only when seeding a new accountant)* | Initial Accountant password (6+ characters) |
+| `SEED_BIG_BOSS_PASSWORD` | *(required only when seeding a new Big Boss)* | Initial Big Boss password (6+ characters) |
 
-### Default login (after `npm run seed`)
-
-| Username   | Password      | Role          |
-| ---------- | ------------- | ------------- |
-| `admin`    | `admin12345`  | SUPER_ADMIN   |
-| `accountant` | `account12345` | ACCOUNTANT  |
-| `boss`     | `boss123456`  | BIG_BOSS      |
-| `teacher.alice` | `teacher12345` | TEACHER (class-reader P5) |
-| `teacher.jean` | `teacher12345` | TEACHER (class-reader P1) |
-
-> Change these after first login (Profile → Change Password).
+The seed creates missing accounts with the passwords supplied through the matching `SEED_*_PASSWORD` variables. It does not reset passwords for existing accounts.
 
 ## 2. Frontend setup
 
@@ -81,16 +75,6 @@ If the API is hosted elsewhere, set `VITE_API_URL` to its base URL (without `/ap
 6. **Reports** → collections, breakdown, outstanding balances, student statements,
    uniforms, fee structures — all exportable to PDF and Excel.
 8. **Receipts** → printable shareable receipt, plus jsPDF export.
-9. **Teaching (Teachers)** → created by the Super Admin (Users module → role **Teacher**). Each
-   teacher is the **class reader** of exactly one class, but may teach many class/subject
-   combinations (KIN, KIS, ENG, FRA, MAT, SRS, SET).
-   - **Attendance** → daily roster for the teacher's class-reader class only. Any student marked
-     `ABSENT` **must** have a reason; future dates are rejected.
-   - **Assessments** → create an assessment (e.g. 40 marks) for a subject the teacher teaches,
-     enter marks for the class roster, then generate a report. Every mark is validated as a whole
-     number within `0 … total` (zero tolerance for "worked"/out-of-range marks).
-   - **Performance Report** → overall pass/fail/percentage/position across all of a class's
-     assessments (pass mark defaults to 50%).
 
 ## 4. API overview
 
@@ -119,20 +103,19 @@ If the API is hosted elsewhere, set `VITE_API_URL` to its base URL (without `/ap
 
 ## 5. Roles & permissions
 
-| Permission | SUPER_ADMIN | ACCOUNTANT | BIG_BOSS | TEACHER |
-| --- | :-: | :-: | :-: | :-: |
-| dashboard, students (read), classes (read), fees (read), payments (read), uniforms (read), reports, notifications (read), audit, settings (read) | ✅ | ✅ | ✅ | ✅ |
-| students (create/update), payments (create/correct/reverse), fees items, uniforms manage/issue | ✅ | ✅ | ❌ | ❌ |
-| classes & academic years manage, fee structures, notifications (send), settings | ✅ | ❌ | ❌ | ❌ |
-| users read/create | ✅ | ✅ | ❌ | ❌ |
-| users edit/disable/delete, teachers (manage) | ✅ (only Super Admin) | ❌ | ❌ | ❌ |
+| Permission | SUPER_ADMIN | ACCOUNTANT | BIG_BOSS |
+| --- | :-: | :-: | :-: |
+| dashboard, students (read), classes (read), fees (read), payments (read), uniforms (read), reports, notifications (read), audit, settings (read) | ✅ | ✅ | ✅ |
+| students (create/update), payments (create/correct/reverse), fees items, uniforms manage/issue | ✅ | ✅ | ❌ |
+| classes & academic years manage, fee structures, notifications (send), settings | ✅ | ❌ | ❌ |
+| users read/create | ✅ | ✅ | ❌ |
+| users edit/disable/delete | ✅ (only Super Admin) | ❌ | ❌ |
 
 Notes:
 - **Who can manage users:** both the Super Admin and the Accountant can **add** users and view the list. Only the Super Admin can **edit** a user, **disable/enable** an account, or **delete** it. The Accountant can neither edit nor delete.
 - **User deletion:** the Super Admin may hard-delete a user (`DELETE /api/users/:id`, permission `users:delete`). Two accounts are protected — you cannot delete yourself, and you cannot delete the last active Super Admin. Prefer **disabling** (`status = DISABLED`) when you want to keep receipts, payments and the audit trail attached to the account.
-- **Only the Super Admin can create another Super Admin** — the Accountant's role dropdown never offers that option, and the API rejects it.
-- **Teacher records:** Only the Super Admin can manage teachers (create/update/assign). Accountants cannot delete or edit teacher records.
-- **Seed data:** `npm run seed` is **additive and non-destructive** for people and money — it never drops the database and only creates missing defaults (users, classes, academic year, fee structures/items, settings). The full student, payment and uniform-sales history is seeded **only** when the database has no students. The one exception is the **uniform dataset**: if the uniform items in the database are not exactly the 8 articles of "RAPORO Y'IMYENDA YAKIRIWE, IYATANZWE N'IYASIGAYE I BWERAMVURA", the seed removes the old uniform items, stock movements, issuances and entitlements and loads that report instead (uniform issuances point at the old items, so they cannot be kept). Once the report is loaded, later runs leave the live stock untouched. Existing non-uniform data is always preserved.
+- **Only the Super Admin can create global administrator accounts** (`SUPER_ADMIN` and `BIG_BOSS`). The API rejects attempts by other roles.
+- **Seed data:** `npm run seed` is branch-scoped to Rulindo. It creates missing defaults and loads the full student/payment history only when Rulindo has no students. It never deletes or overwrites uniform inventory, stock movements, issuances, entitlements, or fee items already in the database.
 
 Roles can only change through the Super Admin (no self-promotion).
 
@@ -160,7 +143,7 @@ NODE_ENV=production PORT=5000 MONGODB_URI=mongodb+srv://... JWT_SECRET=... npm s
 NODE_ENV=production ... npm run seed
 ```
 
-> Run `npm run seed` once on the production DB before going live.
+> Run `npm run migrate:branches` before `npm run seed` on a new or legacy production database. Set the required seed password variables when creating initial user accounts.
 
 ## 8. Scripts
 
@@ -169,6 +152,7 @@ NODE_ENV=production ... npm run seed
 | `backend` | `npm run dev` | dev server with auto-reload (`node --watch`) |
 | `backend` | `npm run start` | run server |
 | `backend` | `npm run seed` | idempotent seed (defaults skipped if present) |
+| `backend` | `npm run migrate:branches` | create branches, migrate existing records, and rebuild branch-aware indexes |
 | `frontend` | `npm run dev` | Vite dev server (proxy `/api`) |
 | `frontend` | `npm run build` | production build → `dist/` |
 | `frontend` | `npm run preview` | preview the built app |

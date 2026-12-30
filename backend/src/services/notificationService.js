@@ -1,22 +1,21 @@
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
 
-export async function notify({ title, message, type = 'SYSTEM', relatedRecord = null, createdBy = null, audienceRoles = null }) {
+export async function notify({ branch = null, title, message, type = 'SYSTEM', relatedRecord = null, createdBy = null, audienceRoles = null }) {
   try {
-    let audience = [];
+    const filter = { status: 'ACTIVE' };
     if (audienceRoles?.length) {
-      const users = await User.find({ role: { $in: audienceRoles }, status: 'ACTIVE' }).select('_id');
-      audience = users.map((u) => u._id);
-    } else {
-      const users = await User.find({ status: 'ACTIVE' }).select('_id');
-      audience = users.map((u) => u._id);
+      filter.role = { $in: audienceRoles };
     }
+    if (branch) filter.$or = [{ branch }, { branch: null }];
+    const users = await User.find(filter).select('_id');
     return await Notification.create({
+      branch: branch || null,
       title,
       message,
       type,
       relatedRecord: relatedRecord || { module: '', id: '' },
-      audience,
+      audience: users.map((u) => u._id),
       createdBy,
     });
   } catch (err) {
