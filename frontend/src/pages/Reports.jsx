@@ -52,6 +52,19 @@ export default function Reports() {
   }, [tab, filters]);
 
   const activeYear = years.find((y) => y._id === filters.academicYear);
+  const daily = storage.dailyPayments || {};
+  const dailyMethods = daily.methodTotals || [];
+  const dailyCountFor = (methods) => dailyMethods
+    .filter((row) => methods.includes(row.method))
+    .reduce((sum, row) => sum + row.count, 0);
+  const dailySummaryRows = [
+    { key: 'total', label: 'Total Collected', amount: daily.total || 0, count: daily.count || 0, type: 'Collected' },
+    { key: 'cash', label: 'Cash', amount: daily.totalsByChannel?.cash || 0, count: dailyCountFor(['CASH']), type: 'Received' },
+    { key: 'momo', label: 'MoMo', amount: daily.totalsByChannel?.momo || 0, count: dailyCountFor(['MOBILE_MONEY', 'MOMO_PASTER', 'MOMO_M_PASTER']), type: 'Received' },
+    { key: 'bank', label: 'Bank', amount: daily.totalsByChannel?.bank || 0, count: dailyCountFor(['BANK', 'BANK_OF_KIGALI', 'EQUITY_BANK']), type: 'Received' },
+    { key: 'other', label: 'Other Channels', amount: daily.totalsByChannel?.other || 0, count: dailyCountFor(['URUBUTO_PAY', 'OTHER']), type: 'Received' },
+    { key: 'debt', label: 'Debt Remaining', amount: daily.totalsByChannel?.remainingBalance || 0, count: null, type: 'Outstanding' },
+  ];
 
   const filterBar = (extra) => (
     <Toolbar>
@@ -106,21 +119,52 @@ export default function Reports() {
             <Spinner />
           ) : (
             <>
-              <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <StatCard label="Date" value={formatDate(storage.dailyPayments.date)} icon="bi-calendar-day" />
-                <StatCard label="Total Collected" value={money(storage.dailyPayments.total)} tone="green" icon="bi-cash-coin" />
-                <StatCard label="Cash" value={money(storage.dailyPayments.totalsByChannel?.cash)} icon="bi-cash-stack" />
-                <StatCard label="MoMo" value={money(storage.dailyPayments.totalsByChannel?.momo)} icon="bi-phone" />
-                <StatCard label="Bank" value={money(storage.dailyPayments.totalsByChannel?.bank)} icon="bi-bank" />
-                <StatCard label="Debt Remaining" value={money(storage.dailyPayments.totalsByChannel?.remainingBalance)} tone="red" icon="bi-exclamation-circle" />
-                <StatCard label="Payments" value={storage.dailyPayments.count} icon="bi-receipt-cutoff" />
-                <StatCard label="Recorded By" value={(storage.dailyPayments.byRecorder || []).length} icon="bi-people" />
+              <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                {[
+                  { label: 'Total Collected', amount: daily.total, icon: 'bi-cash-coin', tone: 'green', sub: `${daily.count || 0} payments recorded` },
+                  { label: 'Cash', amount: daily.totalsByChannel?.cash, icon: 'bi-cash-stack', tone: 'default', sub: `${dailyCountFor(['CASH'])} payments` },
+                  { label: 'MoMo', amount: daily.totalsByChannel?.momo, icon: 'bi-phone', tone: 'blue', sub: `${dailyCountFor(['MOBILE_MONEY', 'MOMO_PASTER', 'MOMO_M_PASTER'])} payments` },
+                  { label: 'Bank', amount: daily.totalsByChannel?.bank, icon: 'bi-bank', tone: 'blue', sub: `${dailyCountFor(['BANK', 'BANK_OF_KIGALI', 'EQUITY_BANK'])} payments` },
+                  { label: 'Debt Remaining', amount: daily.totalsByChannel?.remainingBalance, icon: 'bi-exclamation-circle', tone: 'red', sub: 'Balance after this day’s payments' },
+                ].map((card) => (
+                  <div key={card.label} className="lux-card lux-topline rounded-2xl p-5 sm:p-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="lux-eyebrow">{card.label}</p>
+                      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${card.tone === 'green' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300' : card.tone === 'red' ? 'bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-300' : card.tone === 'blue' ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300' : 'bg-gray-100 text-gray-600 dark:bg-ink-800 dark:text-gray-300'}`}>
+                        <i className={`bi ${card.icon} text-lg`} />
+                      </span>
+                    </div>
+                    <p className={`mt-5 break-words font-display text-3xl font-semibold leading-tight sm:text-4xl ${card.tone === 'green' ? 'text-emerald-800 dark:text-emerald-200' : card.tone === 'red' ? 'text-red-700 dark:text-red-300' : card.tone === 'blue' ? 'text-blue-800 dark:text-blue-200' : 'text-ink-900 dark:text-cream-50'}`}>{money(card.amount)}</p>
+                    <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{card.sub}</p>
+                  </div>
+                ))}
               </div>
 
-              <h2 className="mb-2 text-sm font-semibold text-gray-700 dark:text-gray-200">Totals by payment channel</h2>
+              <div className="mb-6">
+                <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-semibold text-ink-900 dark:text-cream-50">Daily totals summary</h2>
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Collected amounts by channel and outstanding balance from payments recorded on {formatDate(daily.date)}.</p>
+                  </div>
+                  <Badge className="bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-300">{formatDate(daily.date)}</Badge>
+                </div>
+                <Table
+                  columns={[
+                    { key: 'label', label: 'Category', render: (r) => <span className="font-semibold text-ink-900 dark:text-cream-50">{r.label}</span> },
+                    { key: 'type', label: 'Classification' },
+                    { key: 'count', label: 'Transactions', className: 'text-right', render: (r) => r.count ?? '—' },
+                    { key: 'amount', label: 'Total (RWF)', className: 'text-right text-base font-bold tabular-nums text-ink-900 dark:text-cream-50', render: (r) => money(r.amount) },
+                  ]}
+                  rows={dailySummaryRows}
+                  keyFn={(r) => r.key}
+                  emptyTitle="No payments for this day"
+                />
+              </div>
+
+              <h2 className="mb-2 text-sm font-semibold text-gray-700 dark:text-gray-200">Totals by individual payment method</h2>
               <Table
                 columns={[
-                  { key: 'method', label: 'Channel', render: (r) => paymentMethodLabel(r.method) },
+                  { key: 'method', label: 'Payment Method', render: (r) => paymentMethodLabel(r.method) },
                   { key: 'count', label: 'Payments', className: 'text-right' },
                   { key: 'total', label: 'Total Amount', className: 'text-right font-semibold text-green-700 dark:text-green-400', render: (r) => money(r.total) },
                 ]}
@@ -162,7 +206,7 @@ export default function Reports() {
                     const rows = storage.dailyPayments.items || [];
                     exportPdf({
                       title: 'Daily Payments Report',
-                      subtitle: `Date: ${formatDate(storage.dailyPayments.date)} | Total: ${money(storage.dailyPayments.total)} | Cash: ${money(storage.dailyPayments.totalsByChannel?.cash)} | MoMo: ${money(storage.dailyPayments.totalsByChannel?.momo)} | Bank: ${money(storage.dailyPayments.totalsByChannel?.bank)} | Debt remaining: ${money(storage.dailyPayments.totalsByChannel?.remainingBalance)}`,
+                      subtitle: `Collected ${money(storage.dailyPayments.total)} | Cash ${money(storage.dailyPayments.totalsByChannel?.cash)} | MoMo ${money(storage.dailyPayments.totalsByChannel?.momo)} | Bank ${money(storage.dailyPayments.totalsByChannel?.bank)} | Debt remaining ${money(storage.dailyPayments.totalsByChannel?.remainingBalance)}`,
                       columns: [
                         { key: 'receiptNumber', label: 'Receipt' },
                         { key: 'studentName', label: 'Student' },
