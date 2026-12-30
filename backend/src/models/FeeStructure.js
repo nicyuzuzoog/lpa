@@ -10,6 +10,7 @@ const feeStructureSchema = new mongoose.Schema(
     class: { type: mongoose.Schema.Types.ObjectId, ref: 'SchoolClass', required: true },
     feeType: { type: String, enum: FEE_TYPES, required: true },
     requiredAmount: { type: Number, required: true, min: 0 },
+    activateAfterFirstPayment: { type: Boolean, default: false },
     status: { type: String, enum: ['ACTIVE', 'INACTIVE'], default: 'ACTIVE' },
   },
   { timestamps: true }

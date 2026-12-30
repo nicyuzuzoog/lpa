@@ -144,7 +144,7 @@ export const createPayment = asyncHandler(async (req, res) => {
 
   if (!studentRef) throw new ApiError(400, 'Student is required');
   const normalizedMethod = String(paymentMethod || '').trim().toUpperCase();
-  const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'MOMO_PASTER', 'MOMO_M_PASTER', 'BANK', 'OTHER'];
+  const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOMO_PASTER', 'MOMO_M_PASTER', 'BANK', 'OTHER'];
   if (!allowedMethods.includes(normalizedMethod)) throw new ApiError(400, 'Select a valid payment method');
   // The depositor ("Paid by") is captured on every payment so the receipt and
   // the payments list always show who actually paid.
@@ -186,11 +186,16 @@ export const createPayment = asyncHandler(async (req, res) => {
   // everywhere else in the app.
   const before = await getStudentFeeSummary(student, { term });
   const balanceByType = {};
-  for (const row of before.rows) balanceByType[row.feeType] = row.balance;
+  for (const row of before.rows) {
+    balanceByType[row.feeType] = row.activationAfterFirstPayment && row.paid <= 0
+      ? row.chargeAmount
+      : row.balance;
+  }
   for (const item of items) {
     if (item.feeType === 'UNIFORM') continue;
     const feeRow = before.rows.find((row) => row.feeType === item.feeType);
-    if (!feeRow || feeRow.balance <= 0) {
+    const canActivate = feeRow?.activationAfterFirstPayment && feeRow.paid <= 0 && feeRow.chargeAmount > 0;
+    if (!feeRow || (feeRow.balance <= 0 && !canActivate)) {
       throw new ApiError(400, `${item.feeType} is not payable for this student in ${term}`);
     }
   }
@@ -258,7 +263,11 @@ export const createPayment = asyncHandler(async (req, res) => {
   const nonUniformRecorded = [...allocations.entries()]
     .filter(([t]) => t !== 'UNIFORM')
     .reduce((a, [, v]) => a + v, 0);
-  const projectedBalance = before.totalBalance - nonUniformRecorded;
+  const tripRow = before.rows.find((row) => row.feeType === 'TRIP');
+  const activatesTrip = Boolean(
+    allocations.get('TRIP') > 0 && tripRow?.activationAfterFirstPayment && tripRow.paid <= 0
+  );
+  const projectedBalance = before.totalBalance + (activatesTrip ? tripRow.chargeAmount : 0) - nonUniformRecorded;
   const uniformRow = before.rows.find((r) => r.feeType === 'UNIFORM');
   const uniformRemaining = uniformRow ? uniformRow.balance - (allocations.get('UNIFORM') || 0) : 0;
   if ((projectedBalance > 0 || uniformRemaining > 0) && !due) {
@@ -395,7 +404,7 @@ export const updatePayment = asyncHandler(async (req, res) => {
   const allowed = ['amount', 'paymentMethod', 'paymentDate', 'receivedDate', 'feeType', 'note', 'payerName', 'dueDate'];
   for (const key of allowed) if (req.body[key] !== undefined && req.body[key] !== '') doc[key] = req.body[key];
   const normalizedMethod = String(doc.paymentMethod || '').trim().toUpperCase();
-  const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOBILE_MONEY', 'MOMO_PASTER', 'MOMO_M_PASTER', 'BANK', 'OTHER'];
+  const allowedMethods = ['CASH', 'BANK_OF_KIGALI', 'EQUITY_BANK', 'URUBUTO_PAY', 'MOMO_PASTER', 'MOMO_M_PASTER', 'BANK', 'OTHER'];
   if (!allowedMethods.includes(normalizedMethod)) throw new ApiError(400, 'Select a valid payment method');
   if (req.body.feeType !== undefined && !ALLOWED_FEE_TYPES.includes(req.body.feeType)) throw new ApiError(400, 'Select a valid fee type');
   doc.paymentMethod = normalizedMethod;

@@ -28,7 +28,7 @@ export default function Fees() {
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [structForm, setStructForm] = useState({ academicYear: '', term: '', class: '', feeType: 'SCHOOL_FEES', requiredAmount: '' });
+  const [structForm, setStructForm] = useState({ academicYear: '', term: '', classes: [], feeType: 'SCHOOL_FEES', requiredAmount: '', activateAfterFirstPayment: false });
   const [itemForm, setItemForm] = useState({ category: 'MATERIAL', name: '', price: '', classes: [], order: 0 });
 
   useEffect(() => {
@@ -82,7 +82,7 @@ export default function Fees() {
 
   const saveStructure = async (e) => {
     e.preventDefault();
-    if (!structForm.academicYear || !structForm.term || !structForm.class) return toast.error('Year, term and class are required');
+    if (!structForm.academicYear || !structForm.term || !structForm.classes.length) return toast.error('Year, term and at least one class are required');
     if (!structForm.feeType) return toast.error('Select a fee type');
     if (!isPositive(structForm.requiredAmount)) return toast.error('Enter a valid required amount greater than 0');
     if (!isIntInRange(structForm.requiredAmount, 1)) return toast.error('Required amount must be a whole number');
@@ -201,9 +201,10 @@ export default function Fees() {
                   setStructForm({
                     academicYear: filters.academicYear,
                     term: filters.term,
-                    class: filters.class,
+                    classes: filters.class ? [filters.class] : [],
                     feeType: 'SCHOOL_FEES',
                     requiredAmount: '',
+                    activateAfterFirstPayment: false,
                   });
                   setModal({ type: 'structure-create' });
                 }}
@@ -221,7 +222,7 @@ export default function Fees() {
                 { key: 'academicYear', label: 'Academic Year', render: (r) => r.academicYear?.name || '—' },
                 { key: 'term', label: 'Term' },
                 { key: 'class', label: 'Class', render: (r) => <span className="font-semibold">{r.class?.name}</span> },
-                { key: 'feeType', label: 'Fee Type', render: (r) => <Badge className="bg-green-50 dark:bg-green-950/40 text-green-700 dark:text-green-400">{feeTypeLabel(r.feeType)}</Badge> },
+                { key: 'feeType', label: 'Fee Type', render: (r) => <div><Badge className="bg-green-50 dark:bg-green-950/40 text-green-700 dark:text-green-400">{feeTypeLabel(r.feeType)}</Badge>{r.feeType === 'TRIP' && r.activateAfterFirstPayment !== false && <span className="ml-2 text-[10px] text-amber-700 dark:text-amber-400">Expected starts after first payment</span>}</div> },
                 { key: 'requiredAmount', label: 'Required Amount', className: 'text-right font-semibold', render: (r) => money(r.requiredAmount) },
                 { key: 'status', label: 'Status', render: (r) => <Badge className={statusColor(r.status)}>{r.status}</Badge> },
                 {
@@ -236,9 +237,10 @@ export default function Fees() {
                             setStructForm({
                               academicYear: r.academicYear?._id || r.academicYear,
                               term: r.term,
-                              class: r.class?._id || r.class,
+                              classes: [r.class?._id || r.class],
                               feeType: r.feeType,
                               requiredAmount: r.requiredAmount,
+                              activateAfterFirstPayment: r.feeType === 'TRIP' && r.activateAfterFirstPayment !== false,
                             });
                             setModal({ type: 'structure-edit', data: r });
                           }}
@@ -398,14 +400,27 @@ export default function Fees() {
               ))}
             </Select>
           </Field>
-          <Field label="Class" required>
-            <Select value={structForm.class} onChange={(e) => setStructForm({ ...structForm, class: e.target.value })} disabled={modal?.type === 'structure-edit'}>
-              <option value="">Select class</option>
-              {classes.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
-            </Select>
+          <Field label="Classes" required hint="Select one or more classes to add this same fee structure to all of them.">
+            <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700 p-2">
+              {classes.map((c) => (
+                <label key={c._id} className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                  <input
+                    type="checkbox"
+                    checked={structForm.classes.includes(c._id)}
+                    disabled={modal?.type === 'structure-edit'}
+                    onChange={(e) => setStructForm((current) => ({
+                      ...current,
+                      classes: e.target.checked ? [...current.classes, c._id] : current.classes.filter((id) => id !== c._id),
+                    }))}
+                    className="h-4 w-4 rounded border-gray-300 dark:border-gray-600 text-green-600 focus:ring-green-500"
+                  />
+                  {c.name}
+                </label>
+              ))}
+            </div>
           </Field>
           <Field label="Fee Type" required>
-            <Select value={structForm.feeType} onChange={(e) => setStructForm({ ...structForm, feeType: e.target.value })}>
+            <Select value={structForm.feeType} onChange={(e) => setStructForm({ ...structForm, feeType: e.target.value, activateAfterFirstPayment: e.target.value === 'TRIP' ? (structForm.feeType === 'TRIP' ? structForm.activateAfterFirstPayment : true) : false })}>
               {['SCHOOL_FEES', 'MATERIALS', 'UNIFORM', 'MEALS', 'TRIP', 'OTHER'].map((t) => <option key={t} value={t}>{feeTypeLabel(t)}</option>)}
             </Select>
           </Field>
@@ -418,6 +433,17 @@ export default function Fees() {
               placeholder="e.g. 45000"
             />
           </Field>
+          {structForm.feeType === 'TRIP' && (
+            <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              <input
+                type="checkbox"
+                checked={structForm.activateAfterFirstPayment}
+                onChange={(e) => setStructForm({ ...structForm, activateAfterFirstPayment: e.target.checked })}
+                className="mt-0.5 h-4 w-4 rounded border-amber-300 text-green-600 focus:ring-green-500"
+              />
+              <span><strong>Count in Expected after first payment.</strong> Leave unchecked if every student in these classes is expected to pay the trip fee.</span>
+            </label>
+          )}
         </form>
       </Modal>
 

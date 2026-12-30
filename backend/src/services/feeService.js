@@ -179,16 +179,22 @@ export async function getStudentFeeSummary(student, { feeType = null, term: term
     let required = ob?.required ?? s.requiredAmount;
     // Uniform is optional: only students who paid (fully or partially) keep a uniform amount.
     if (s.feeType === 'UNIFORM' && paid <= 0) required = 0;
+    // Trip structures created before this flag existed are optional by default:
+    // only a student who pays toward the trip should incur its expected charge.
+    const activateAfterFirstPayment = s.feeType === 'TRIP' && s.activateAfterFirstPayment !== false;
+    if (activateAfterFirstPayment && paid <= 0) required = 0;
     rows.push({
       feeType: s.feeType,
       required,
+      chargeAmount: activateAfterFirstPayment && paid <= 0 ? s.requiredAmount : required,
       standardAmount: ob?.standardAmount ?? s.requiredAmount,
       discounted: feeOverrideFor(student, s.feeType) !== null && required < (ob?.standardAmount ?? s.requiredAmount),
       paid,
       balance: required - paid,
       status: paymentStatusFor(required, paid),
       className: s.class?.name,
-      optional: OPTIONAL_FEE_TYPES.includes(s.feeType),
+      optional: OPTIONAL_FEE_TYPES.includes(s.feeType) || activateAfterFirstPayment,
+      activationAfterFirstPayment: activateAfterFirstPayment,
     });
   }
 
@@ -300,16 +306,20 @@ export async function batchFeeSummaries(students, { term: termOverride = null } 
       const paid = st.feeType === 'UNIFORM' || st.feeType === 'TRIP' ? paidMap[st.feeType] || 0 : allocation[st.feeType] || 0;
       // Uniform is optional: only students who paid (fully or partially) keep a uniform amount.
       if (st.feeType === 'UNIFORM' && paid <= 0) required = 0;
+      const activateAfterFirstPayment = st.feeType === 'TRIP' && st.activateAfterFirstPayment !== false;
+      if (activateAfterFirstPayment && paid <= 0) required = 0;
       rows.push({
         feeType: st.feeType,
         required,
+        chargeAmount: activateAfterFirstPayment && paid <= 0 ? st.requiredAmount : required,
         standardAmount: ob?.standardAmount ?? st.requiredAmount,
         discounted: feeOverrideFor(s, st.feeType) !== null && required < (ob?.standardAmount ?? st.requiredAmount),
         paid,
         balance: required - paid,
         status: paymentStatusFor(required, paid),
         className: st.class?.name,
-        optional: OPTIONAL_FEE_TYPES.includes(st.feeType),
+        optional: OPTIONAL_FEE_TYPES.includes(st.feeType) || activateAfterFirstPayment,
+        activationAfterFirstPayment: activateAfterFirstPayment,
       });
     }
 

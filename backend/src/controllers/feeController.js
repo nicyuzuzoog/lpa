@@ -24,28 +24,39 @@ export const listStructures = asyncHandler(async (req, res) => {
 });
 
 export const createStructure = asyncHandler(async (req, res) => {
-  const { academicYear, term, class: classId, feeType, requiredAmount, status } = req.body;
-  if (!academicYear || !term || !classId || !feeType || requiredAmount === undefined) {
-    throw new ApiError(400, 'Academic year, term, class, fee type and amount are required');
+  const { academicYear, term, feeType, requiredAmount, status } = req.body;
+  const classIds = Array.isArray(req.body.classes) ? [...new Set(req.body.classes.map(String))] : (req.body.class ? [String(req.body.class)] : []);
+  if (!academicYear || !term || !classIds.length || !feeType || requiredAmount === undefined) {
+    throw new ApiError(400, 'Academic year, term, one or more classes, fee type and amount are required');
   }
   if (!FEE_TYPES.includes(feeType)) throw new ApiError(400, 'Invalid fee type');
   const amount = Number(requiredAmount);
   if (!Number.isFinite(amount) || amount < 0) throw new ApiError(400, 'Amount must be zero or more');
 
-  if (!mongoose.isValidObjectId(academicYear) || !mongoose.isValidObjectId(classId)) throw new ApiError(400, 'Select a valid academic year and class');
-  const [yearDoc, classDoc] = await Promise.all([
+  if (!mongoose.isValidObjectId(academicYear) || classIds.some((id) => !mongoose.isValidObjectId(id))) throw new ApiError(400, 'Select a valid academic year and class');
+  const [yearDoc, classCount] = await Promise.all([
     AcademicYear.findOne(branchFilter(req, { _id: academicYear })),
-    SchoolClass.findOne(branchFilter(req, { _id: classId })),
+    SchoolClass.countDocuments(branchFilter(req, { _id: { $in: classIds } })),
   ]);
-  if (!yearDoc || !classDoc) throw new ApiError(400, 'Selected academic year and class must belong to this branch');
+  if (!yearDoc || classCount !== classIds.length) throw new ApiError(400, 'Selected academic year and classes must belong to this branch');
   if (!(yearDoc.terms || []).some((t) => t.name === term)) throw new ApiError(400, 'Selected term does not belong to this academic year');
 
-  const dup = await FeeStructure.findOne(branchFilter(req, { academicYear, term, class: classId, feeType }));
-  if (dup) throw new ApiError(409, 'A fee structure already exists for this class, term and fee type');
+  const duplicates = await FeeStructure.find(branchFilter(req, { academicYear, term, class: { $in: classIds }, feeType })).select('class').lean();
+  if (duplicates.length) {
+    const names = await SchoolClass.find(branchFilter(req, { _id: { $in: duplicates.map((row) => row.class) } })).select('name').lean();
+    throw new ApiError(409, `A ${feeType} fee already exists for: ${names.map((row) => row.name).join(', ')}`);
+  }
 
-  const doc = await FeeStructure.create(withBranch(req, { academicYear, term, class: classId, feeType, requiredAmount: amount, status }));
-  await recordAudit(withBranch(req, { user: req.user, action: 'CREATE', module: 'FEES', recordId: doc._id, recordLabel: feeType, newValue: doc.toObject() }));
-  res.status(201).json({ success: true, item: await doc.populate([{ path: 'class', select: 'name' }, { path: 'academicYear', select: 'name' }]) });
+  const docs = await FeeStructure.insertMany(classIds.map((classId) => withBranch(req, {
+    academicYear, term, class: classId, feeType, requiredAmount: amount, status,
+    activateAfterFirstPayment: feeType === 'TRIP' && req.body.activateAfterFirstPayment === true,
+  })));
+  await recordAudit(withBranch(req, {
+    user: req.user, action: 'CREATE', module: 'FEES', recordId: docs[0]._id, recordLabel: feeType,
+    newValue: { classes: classIds, term, requiredAmount: amount, activateAfterFirstPayment: docs[0].activateAfterFirstPayment },
+  }));
+  const populated = await Promise.all(docs.map((doc) => doc.populate([{ path: 'class', select: 'name' }, { path: 'academicYear', select: 'name' }])));
+  res.status(201).json({ success: true, items: populated, item: populated[0] });
 });
 
 export const updateStructure = asyncHandler(async (req, res) => {
@@ -53,13 +64,14 @@ export const updateStructure = asyncHandler(async (req, res) => {
   if (!doc) throw new ApiError(404, 'Fee structure not found');
   const before = doc.toObject();
 
-  const { requiredAmount, status, term } = req.body;
+  const { requiredAmount, status, term, activateAfterFirstPayment } = req.body;
   if (requiredAmount !== undefined) {
     const amount = Number(requiredAmount);
     if (!Number.isFinite(amount) || amount < 0) throw new ApiError(400, 'Amount must be zero or more');
     doc.requiredAmount = amount;
   }
   if (status) doc.status = status;
+  if (activateAfterFirstPayment !== undefined) doc.activateAfterFirstPayment = doc.feeType === 'TRIP' && activateAfterFirstPayment === true;
   if (term) {
     const yearDoc = await AcademicYear.findOne(branchFilter(req, { _id: doc.academicYear }));
     if (!yearDoc || !(yearDoc.terms || []).some((t) => t.name === term)) {
@@ -69,7 +81,7 @@ export const updateStructure = asyncHandler(async (req, res) => {
   }
 
   await doc.save();
-  const changes = diffObjects(before, doc.toObject(), ['requiredAmount', 'status', 'term']);
+  const changes = diffObjects(before, doc.toObject(), ['requiredAmount', 'status', 'term', 'activateAfterFirstPayment']);
   await recordAudit(withBranch(req, {
     user: req.user,
     action: 'UPDATE',

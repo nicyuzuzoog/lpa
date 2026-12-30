@@ -234,7 +234,7 @@ export default function Payments() {
 
   const feeTypesForPayment = [...new Set([
     ...(summary?.rows || [])
-      .filter((row) => row.balance > 0 || (row.feeType === 'UNIFORM' && row.optional))
+      .filter((row) => row.balance > 0 || (row.activationAfterFirstPayment && row.paid <= 0 && row.chargeAmount > 0))
       .map((row) => row.feeType),
     ...(uniformBal?.remaining > 0 ? ['UNIFORM'] : []),
   ])];
@@ -398,7 +398,8 @@ export default function Payments() {
     }
     const tripLine = items.find((i) => i.feeType === 'TRIP');
     if (tripLine) {
-      const tripBalance = summary?.rows?.find((r) => r.feeType === 'TRIP')?.balance || 0;
+      const tripRow = summary?.rows?.find((r) => r.feeType === 'TRIP');
+      const tripBalance = tripRow?.activationAfterFirstPayment && tripRow.paid <= 0 ? tripRow.chargeAmount : tripRow?.balance || 0;
       if (tripLine.amount > tripBalance) return toast.error(`Trip payment cannot exceed the outstanding trip balance of ${money(tripBalance)}.`);
     }
 
@@ -498,7 +499,11 @@ export default function Payments() {
   const uniformEntered = lines
     .filter((l) => l.feeType === 'UNIFORM')
     .reduce((a, l) => a + (Number(l.amount) || 0), 0);
-  const overallRemaining = summary ? Math.max(0, summary.totalBalance - nonUniformEntered) : 0;
+  const tripSummary = summary?.rows?.find((row) => row.feeType === 'TRIP');
+  const tripActivationAmount = tripSummary?.activationAfterFirstPayment && tripSummary.paid <= 0 && lines.some((line) => line.feeType === 'TRIP' && Number(line.amount) > 0)
+    ? tripSummary.chargeAmount
+    : 0;
+  const overallRemaining = summary ? Math.max(0, summary.totalBalance + tripActivationAmount - nonUniformEntered) : 0;
   const uniformRow = summary?.rows?.find((r) => r.feeType === 'UNIFORM');
   const uniformRemaining = uniformRow ? Math.max(0, uniformRow.balance - uniformEntered) : 0;
   const needsDueDate = overallRemaining > 0 || uniformRemaining > 0;
@@ -674,7 +679,8 @@ export default function Payments() {
             {lines.map((line, idx) => {
               const row = summary?.rows?.find((r) => r.feeType === line.feeType);
               const amt = Number(line.amount) || 0;
-              const lineRemaining = row ? Math.max(0, row.balance - amt) : 0;
+              const availableBalance = row?.activationAfterFirstPayment && row.paid <= 0 ? row.chargeAmount : row?.balance || 0;
+              const lineRemaining = row ? Math.max(0, availableBalance - amt) : 0;
               return (
                 <div key={idx} className="rounded-lg border border-gray-100 dark:border-gray-800 p-3">
                   <div className="grid gap-2 sm:grid-cols-[1fr,1fr,auto] sm:items-end">
@@ -699,7 +705,7 @@ export default function Payments() {
                   </div>
                   {row && (
                     <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                      Outstanding: <span className="font-medium text-gray-700 dark:text-gray-200">{money(row.balance)}</span>
+                      Outstanding: <span className="font-medium text-gray-700 dark:text-gray-200">{money(row.activationAfterFirstPayment && row.paid <= 0 ? row.chargeAmount : row.balance)}</span>
                       {amt > 0 && <> · Remaining after: <span className="font-medium text-gray-700 dark:text-gray-200">{money(lineRemaining)}</span></>}
                       {row.optional && <span className="ml-2 rounded bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5">optional</span>}
                     </p>
