@@ -90,6 +90,7 @@ export default function App() {
         <Route path="payments/high-debt" element={<Protected perm="payments:read"><HighDebt /></Protected>} />
         <Route path="payments/:id/receipt" element={<Protected perm="payments:read"><Receipt /></Protected>} />
         <Route path="uniforms" element={<Protected perm="uniforms:read"><Uniforms /></Protected>} />
+        <Route path="uniforms/receipts" element={<Protected perm="uniforms:read"><Uniforms receiptsOnly /></Protected>} />
         <Route path="uniforms/issuances/:id/receipt" element={<Protected perm="uniforms:read"><UniformReceipt /></Protected>} />
         <Route path="uniforms/verify/:id" element={<Protected perm="uniforms:read"><UniformVerify /></Protected>} />
         <Route path="reports" element={<Protected perm="reports:read"><Reports /></Protected>} />

@@ -66,13 +66,14 @@ function StudentPicker({ value, onChange }) {
   );
 }
 
-export default function Uniforms() {
+export default function Uniforms({ receiptsOnly = false }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { can } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState('issuances');
   const [items, setItems] = useState([]);
+  const [catalogItems, setCatalogItems] = useState([]);
   const [distribution, setDistribution] = useState(null);
   const [issuances, setIssuances] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -85,6 +86,7 @@ export default function Uniforms() {
   const [issueItems, setIssueItems] = useState([]);
   const [issueBalance, setIssueBalance] = useState(null);
   const [editingId, setEditingId] = useState(null);
+  const [editingStatus, setEditingStatus] = useState(null);
   const [editingStudent, setEditingStudent] = useState(null);
   const [saving, setSaving] = useState(false);
 
@@ -95,6 +97,18 @@ export default function Uniforms() {
       setItems(d.items || []);
     } catch (e) {
       toast.error(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  const loadReceiptCatalog = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await get('/uniforms/receipt-catalog');
+      setCatalogItems(data.items || []);
+    } catch (error) {
+      toast.error(error.message);
     } finally {
       setLoading(false);
     }
@@ -119,17 +133,19 @@ export default function Uniforms() {
   }, [toast]);
 
   useEffect(() => {
-    if (tab === 'stock') loadStock();
+    if (receiptsOnly || tab === 'issuances') loadReceiptCatalog();
+    if (!receiptsOnly && tab === 'stock') loadStock();
     if (tab === 'distribution') loadDistribution();
     if (tab === 'issuances') loadIssuances();
-  }, [tab, loadStock, loadDistribution, loadIssuances]);
+  }, [tab, receiptsOnly, loadStock, loadReceiptCatalog, loadDistribution, loadIssuances]);
 
   const openIssue = () => {
     setEditingId(null);
+    setEditingStatus(null);
     setEditingStudent(null);
     setIssueStudent('');
     setIssueBalance(null);
-    setIssueItems([{ name: '', size: '', unitPrice: '', qty: 1 }]);
+    setIssueItems([{ catalogItem: '', name: '', size: '', unitPrice: '', qty: 1 }]);
     setModal('issue');
   };
 
@@ -139,10 +155,12 @@ export default function Uniforms() {
       const data = await get(`/uniforms/issuances/${id}`);
       const issuance = data.item;
       setEditingId(id);
+      setEditingStatus(issuance.status);
       setEditingStudent(issuance.student);
       setIssueStudent(issuance.student?._id || '');
       setIssueBalance({ paid: data.uniformPaid, issuedValue: Math.max(0, data.uniformPaid - data.availableForReceipt), availableForReceipt: data.availableForReceipt, term: issuance.term });
       setIssueItems((issuance.items || []).map((line) => ({
+        catalogItem: line.catalogItem?._id || line.catalogItem || '',
         name: line.name || '', size: line.size || '',
         unitPrice: line.unitPrice ?? (Number(line.amount || 0) / Math.max(1, Number(line.quantity || 1))),
         qty: Number(line.quantity || 1),
@@ -165,11 +183,11 @@ export default function Uniforms() {
   useEffect(() => {
     const issuanceId = location.state?.editIssuance;
     if (!issuanceId || loading) return;
-    navigate('/app/uniforms', { replace: true, state: null });
+    navigate(receiptsOnly ? '/app/uniforms/receipts' : '/app/uniforms', { replace: true, state: null });
     openEditIssue(issuanceId);
-  }, [location.state, loading]);
+  }, [location.state, loading, navigate, receiptsOnly]);
 
-  const saveIssue = async (e) => {
+  const saveIssue = async (e, saveAsDraft = false) => {
     e.preventDefault();
     if (!issueStudent) return toast.error('Select a student');
     const selected = issueItems.filter((i) => Number(i.qty) > 0);
@@ -182,18 +200,19 @@ export default function Uniforms() {
     if (badPrice) return toast.error(`Enter a valid whole-number price for ${badPrice.name}`);
     const total = selected.reduce((sum, i) => sum + Number(i.qty) * Number(i.unitPrice), 0);
     const available = Number(issueBalance?.availableForReceipt ?? 0);
-    if (total !== available) return toast.error(`Receipt items must total ${money(available)}. Current total: ${money(total)}.`);
+    if (!saveAsDraft && total !== available) return toast.error(`Receipt items must total ${money(available)}. Current total: ${money(total)}.`);
     setSaving(true);
     try {
       const payload = {
         student: issueStudent,
         term: issueBalance?.term,
-        items: selected.map((i) => ({ name: String(i.name).trim(), size: String(i.size || '').trim(), quantity: Number(i.qty), unitPrice: Number(i.unitPrice) })),
+        saveAsDraft,
+        items: selected.map((i) => ({ catalogItem: i.catalogItem || undefined, name: String(i.name).trim(), size: String(i.size || '').trim(), quantity: Number(i.qty), unitPrice: Number(i.unitPrice) })),
       };
       const saved = editingId
         ? await put(`/uniforms/issuances/${editingId}`, payload)
         : await post('/uniforms/issuances', payload);
-      toast.success(editingId ? 'Uniform receipt updated' : 'Uniform receipt created');
+      toast.success(saveAsDraft ? 'Uniform receipt draft saved' : editingId ? 'Uniform receipt updated' : 'Uniform receipt approved');
       setModal(null);
       loadIssuances();
       navigate(`/app/uniforms/issuances/${saved.item._id}/receipt`);
@@ -210,19 +229,27 @@ export default function Uniforms() {
     if (!itemForm.gender) return toast.error('Select a gender');
     if (!isPositive(itemForm.price)) return toast.error('Enter a valid price greater than 0');
     if (!isIntInRange(itemForm.price, 1)) return toast.error('Price must be a whole number');
-    if (!isNonNegative(itemForm.minimumStockLevel) || !isNonNegative(itemForm.quantityReceived) || !isNonNegative(itemForm.unitCost)) return toast.error('Quantities and costs cannot be negative');
-    if (!isIntInRange(itemForm.minimumStockLevel, 0) || !isIntInRange(itemForm.quantityReceived, 0)) return toast.error('Quantities must be whole numbers');
+    if (!receiptsOnly && (!isNonNegative(itemForm.minimumStockLevel) || !isNonNegative(itemForm.quantityReceived) || !isNonNegative(itemForm.unitCost))) return toast.error('Quantities and costs cannot be negative');
+    if (!receiptsOnly && (!isIntInRange(itemForm.minimumStockLevel, 0) || !isIntInRange(itemForm.quantityReceived, 0))) return toast.error('Quantities must be whole numbers');
     setSaving(true);
     try {
+      const catalogPayload = {
+        name: itemForm.name.trim(),
+        gender: itemForm.gender,
+        size: itemForm.size || 'FREE',
+        price: Number(itemForm.price),
+        status: itemForm.status || 'ACTIVE',
+      };
       if (itemEdit) {
-        await put(`/uniforms/items/${itemEdit._id}`, itemForm);
+        await put(receiptsOnly ? `/uniforms/receipt-catalog/${itemEdit._id}` : `/uniforms/items/${itemEdit._id}`, receiptsOnly ? catalogPayload : itemForm);
         toast.success('Item updated');
       } else {
-        await post('/uniforms/items', itemForm);
+        await post(receiptsOnly ? '/uniforms/receipt-catalog' : '/uniforms/items', receiptsOnly ? catalogPayload : itemForm);
         toast.success('Item added');
       }
       setModal(null);
-      loadStock();
+      if (receiptsOnly) loadReceiptCatalog();
+      else loadStock();
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -295,27 +322,48 @@ export default function Uniforms() {
   return (
     <div>
       <PageHeader
-        title="Uniforms"
-        subtitle="Uniform payments and physical distribution are tracked separately."
+        title={receiptsOnly ? 'Uniform Receipts' : 'Uniforms'}
+        subtitle={receiptsOnly ? 'Manage uniform item prices, save receipt drafts, approve paid receipts, and keep printable proof.' : 'Uniform payments and physical distribution are tracked separately.'}
         actions={
           can('uniforms:issue') && (
-            <Button onClick={openIssue} disabled={!items.length}>+ Create Uniform Receipt</Button>
+            <Button onClick={openIssue}>+ Create Uniform Receipt</Button>
           )
         }
       />
 
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-2">
+      {!receiptsOnly && <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-2">
         <StatCard label="Uniforms Issued (all time)" value={issuedTotal} icon="bi-tag" tone="green" />
         <StatCard label="Uniform Components" value={items.length} icon="bi-clipboard-data" />
-      </div>
+      </div>}
 
-      <div className="mb-4 flex gap-1 overflow-x-auto rounded-2xl border border-gold-100/70 dark:border-ink-800 bg-white dark:bg-ink-900 p-1 shadow-sm">
+      {!receiptsOnly && <div className="mb-4 flex gap-1 overflow-x-auto rounded-2xl border border-gold-100/70 dark:border-ink-800 bg-white dark:bg-ink-900 p-1 shadow-sm">
         {[['issuances', 'Uniform Receipts / Issued'], ['stock', 'Stock (optional)'], ['distribution', 'Distribution (optional)']].map(([id, label]) => (
           <button key={id} onClick={() => setTab(id)} className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium ${tab === id ? 'bg-green-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'}`}>
             {label}
           </button>
         ))}
-      </div>
+      </div>}
+
+      {receiptsOnly && (
+        <section className="mb-5">
+          <div className="mb-2 flex items-end justify-between gap-3">
+            <div><h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100">Uniform parts and prices</h2><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Set prices used on receipts. This list does not track stock.</p></div>
+            {can('uniforms:manage') && <Button variant="secondary" onClick={() => { setItemEdit(null); setItemForm({ ...EMPTY_ITEM, quantityReceived: 0, minimumStockLevel: 0 }); setModal('item-create'); }}><i className="bi bi-plus-lg mr-1" /> Add Part</Button>}
+          </div>
+          {loading ? <Spinner /> : <Table
+            columns={[
+              { key: 'name', label: 'Uniform Part', render: (item) => <span className="font-semibold text-gray-900 dark:text-gray-100">{item.name}</span> },
+              { key: 'gender', label: 'For' },
+              { key: 'size', label: 'Size / Type' },
+              { key: 'price', label: 'Unit Price', className: 'text-right font-semibold text-emerald-700 dark:text-emerald-300', render: (item) => money(item.price) },
+              { key: 'actions', label: '', className: 'text-right', render: (item) => can('uniforms:manage') && <button className="font-medium text-green-700 hover:underline" onClick={() => { setItemEdit(item); setItemForm({ name: item.name, gender: item.gender, size: item.size, price: item.price, quantityReceived: 0, minimumStockLevel: 0, unitCost: 0, status: item.status }); setModal('item-edit'); }}>Edit price</button> },
+            ]}
+            rows={catalogItems.filter((item) => item.status === 'ACTIVE')}
+            emptyTitle="No uniform parts yet"
+            emptyMessage="Add parts and their prices. You can select them when building a student receipt."
+          />}
+        </section>
+      )}
 
       {tab === 'stock' && (
         <>
@@ -487,7 +535,8 @@ export default function Uniforms() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button>
-            <Button onClick={saveIssue} disabled={saving || !issueBalance}>{saving ? 'Saving…' : editingId ? 'Save Receipt' : 'Approve & Create Receipt'}</Button>
+            {(!editingId || editingStatus === 'DRAFT') && <Button variant="secondary" onClick={(event) => saveIssue(event, true)} disabled={saving || !issueBalance}>{saving ? 'Saving...' : 'Save Draft'}</Button>}
+            {(!editingId || editingStatus !== 'DRAFT') && <Button onClick={(event) => saveIssue(event, false)} disabled={saving || !issueBalance}>{saving ? 'Saving...' : editingId ? 'Save Receipt' : 'Approve & Create Receipt'}</Button>}
           </>
         }
       >
@@ -508,15 +557,24 @@ export default function Uniforms() {
             </div>
           )}
           <div className="flex items-center justify-between gap-3">
-            <div><h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">Items supplied</h3><p className="text-xs text-gray-500">Enter exactly what the student received and the supplier price.</p></div>
-            <Button type="button" variant="secondary" onClick={() => setIssueItems((current) => [...current, { name: '', size: '', unitPrice: '', qty: 1 }])}><i className="bi bi-plus-lg" /> Add Item</Button>
+            <div><h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">Items supplied</h3><p className="text-xs text-gray-500">Choose a priced part or enter a one-time item and amount.</p></div>
+            <Button type="button" variant="secondary" onClick={() => setIssueItems((current) => [...current, { catalogItem: '', name: '', size: '', unitPrice: '', qty: 1 }])}><i className="bi bi-plus-lg" /> Add Item</Button>
           </div>
           <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700">
             <div className="hidden sm:grid sm:grid-cols-[minmax(0,1.3fr)_minmax(0,.7fr)_6rem_4rem_5rem_2rem] gap-2 bg-gray-50 px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400"><span>Item</span><span>Size / note</span><span className="text-right">Unit price</span><span className="text-right">Qty</span><span className="text-right">Amount</span><span /></div>
             <div className="max-h-56 divide-y divide-gray-100 overflow-y-auto dark:divide-gray-800">
               {issueItems.map((i, index) => (
                 <div key={index} className="grid grid-cols-2 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,.7fr)_6rem_4rem_5rem_2rem] items-center gap-2 px-3 py-2">
-                  <Input aria-label="Uniform item name" value={i.name} placeholder="e.g. Skirt" className="!px-2 !py-1" onChange={(e) => setIssueItems((current) => current.map((x, n) => n === index ? { ...x, name: e.target.value } : x))} />
+                  <div className="space-y-1">
+                    <Select aria-label="Priced uniform part" value={i.catalogItem || ''} className="!px-2 !py-1 text-xs" onChange={(e) => {
+                      const selectedItem = catalogItems.find((item) => item._id === e.target.value);
+                      setIssueItems((current) => current.map((x, n) => n === index ? { ...x, catalogItem: selectedItem?._id || '', name: selectedItem?.name || x.name, size: selectedItem?.size || x.size, unitPrice: selectedItem ? String(selectedItem.price) : x.unitPrice } : x));
+                    }}>
+                      <option value="">Choose a priced part...</option>
+                      {catalogItems.filter((item) => item.status === 'ACTIVE').map((item) => <option key={item._id} value={item._id}>{item.name} - {money(item.price)}</option>)}
+                    </Select>
+                    <Input aria-label="Uniform item name" value={i.name} placeholder="e.g. Skirt" className="!px-2 !py-1" onChange={(e) => setIssueItems((current) => current.map((x, n) => n === index ? { ...x, catalogItem: '', name: e.target.value } : x))} />
+                  </div>
                   <Input aria-label="Size or note" value={i.size} placeholder="Optional" className="!px-2 !py-1" onChange={(e) => setIssueItems((current) => current.map((x, n) => n === index ? { ...x, size: e.target.value } : x))} />
                   <Input aria-label="Unit price" type="number" min="1" value={i.unitPrice} className="!px-2 !py-1 text-right" onChange={(e) => setIssueItems((current) => current.map((x, n) => n === index ? { ...x, unitPrice: e.target.value } : x))} />
                   <Input aria-label="Quantity" type="number" min="1" value={i.qty} className="!px-2 !py-1 text-right" onChange={(e) => setIssueItems((current) => current.map((x, n) => n === index ? { ...x, qty: e.target.value } : x))} />
@@ -528,6 +586,7 @@ export default function Uniforms() {
             </div>
             <div className="flex justify-between border-t border-gray-200 bg-gray-50 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800"><span className="font-semibold">Receipt total</span><strong className={issueItems.reduce((sum, i) => sum + Number(i.qty) * Number(i.unitPrice), 0) === Number(issueBalance?.availableForReceipt || 0) ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}>{money(issueItems.reduce((sum, i) => sum + Number(i.qty) * Number(i.unitPrice), 0))}</strong></div>
           </div>
+          {(!editingId || editingStatus === 'DRAFT') && <p className="text-xs text-gray-500 dark:text-gray-400">A draft can be saved before payment. Approve it after the uniform payment equals the receipt total.</p>}
         </form>
       </Modal>
 
@@ -562,15 +621,17 @@ export default function Uniforms() {
             <Field label="Price (RWF)" required>
               <Input type="number" min="1" value={itemForm.price} onChange={(e) => setItemForm({ ...itemForm, price: e.target.value })} placeholder="e.g. 3500" />
             </Field>
-            <Field label="Minimum Stock Level">
-              <Input type="number" min="0" value={itemForm.minimumStockLevel} onChange={(e) => setItemForm({ ...itemForm, minimumStockLevel: Number(e.target.value) })} placeholder="e.g. 5" />
-            </Field>
-            <Field label="Opening Quantity Received" hint="Adds an opening stock transaction">
-              <Input type="number" min="0" value={itemForm.quantityReceived} onChange={(e) => setItemForm({ ...itemForm, quantityReceived: Number(e.target.value) })} placeholder="e.g. 100" />
-            </Field>
-            <Field label="Unit Cost (RWF)">
-              <Input type="number" min="0" value={itemForm.unitCost} onChange={(e) => setItemForm({ ...itemForm, unitCost: Number(e.target.value) })} placeholder="e.g. 2000" />
-            </Field>
+            {!receiptsOnly && <>
+              <Field label="Minimum Stock Level">
+                <Input type="number" min="0" value={itemForm.minimumStockLevel} onChange={(e) => setItemForm({ ...itemForm, minimumStockLevel: Number(e.target.value) })} placeholder="e.g. 5" />
+              </Field>
+              <Field label="Opening Quantity Received" hint="Adds an opening stock transaction">
+                <Input type="number" min="0" value={itemForm.quantityReceived} onChange={(e) => setItemForm({ ...itemForm, quantityReceived: Number(e.target.value) })} placeholder="e.g. 100" />
+              </Field>
+              <Field label="Unit Cost (RWF)">
+                <Input type="number" min="0" value={itemForm.unitCost} onChange={(e) => setItemForm({ ...itemForm, unitCost: Number(e.target.value) })} placeholder="e.g. 2000" />
+              </Field>
+            </>}
           </div>
         </form>
       </Modal>

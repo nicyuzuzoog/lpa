@@ -29,12 +29,13 @@ const NAV = [
       { to: '/app/payments/ranking', label: 'Payment Ranking', icon: 'bi-sort-numeric-up-alt', perm: 'payments:read' },
       { to: '/app/payments/high-debt', label: 'Significant Debt', icon: 'bi-exclamation-octagon', perm: 'payments:read' },
       { to: '/app/reports', label: 'Reports', icon: 'bi-bar-chart-line', perm: 'reports:read' },
+      { to: '/app/uniforms/receipts', label: 'Uniform Receipts', icon: 'bi-receipt', perm: 'uniforms:read' },
     ],
   },
   {
     section: 'Stock',
     items: [
-      { to: '/app/uniforms', label: 'Uniforms', icon: 'bi-tag', perm: 'uniforms:read' },
+      { to: '/app/uniforms', label: 'Uniforms', icon: 'bi-tag', perm: 'uniforms:read', end: true },
     ],
   },
   {

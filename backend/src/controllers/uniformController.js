@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import UniformItem from '../models/UniformItem.js';
+import UniformCatalogItem from '../models/UniformCatalogItem.js';
 import UniformStockTransaction from '../models/UniformStockTransaction.js';
 import UniformIssuance from '../models/UniformIssuance.js';
 import UniformEntitlement from '../models/UniformEntitlement.js';
@@ -12,6 +13,7 @@ import { recordAudit, diffObjects } from '../services/auditService.js';
 import { notify } from '../services/notificationService.js';
 import { branchFilter, withBranch } from '../utils/branch.js';
 import { escapeRegex } from '../utils/regex.js';
+import { cloudinaryReceiptConfig, signCloudinaryUpload } from '../services/cloudinaryService.js';
 
 async function stockTx({ uniformItem, type, quantity, date, reason = '' }, req) {
   const user = req.user;
@@ -56,6 +58,37 @@ async function stockTx({ uniformItem, type, quantity, date, reason = '' }, req) 
     }));
   }
   return tx;
+}
+
+async function normalizeReceiptItems(items, req) {
+  return Promise.all(items.map(async (line) => {
+    const catalogId = line?.catalogItem;
+    if (catalogId && !mongoose.isValidObjectId(catalogId)) throw new ApiError(400, 'Select a valid uniform catalog part');
+    const catalogItem = catalogId
+      ? await UniformCatalogItem.findOne(branchFilter(req, { _id: catalogId, status: 'ACTIVE' }))
+      : null;
+    if (catalogId && !catalogItem) throw new ApiError(400, 'A selected uniform part is no longer active');
+    const name = String(line?.name || catalogItem?.name || '').trim();
+    const quantity = Number(line?.quantity ?? line?.qty ?? 1);
+    const savedUnitPrice = Number(line?.unitPrice ?? line?.price);
+    const legacyAmountPrice = Number(line?.amount) / quantity;
+    const unitPrice = catalogItem
+      ? catalogItem.price
+      : (Number.isInteger(savedUnitPrice) && savedUnitPrice > 0 ? savedUnitPrice : legacyAmountPrice);
+    if (!name) throw new ApiError(400, 'Enter a name for every uniform receipt item');
+    if (!Number.isInteger(quantity) || quantity <= 0) throw new ApiError(400, `Quantity for ${name} must be a positive whole number`);
+    if (!Number.isInteger(unitPrice) || unitPrice <= 0) throw new ApiError(400, `Enter a valid whole-number price for ${name}`);
+    return {
+      uniformItem: mongoose.isValidObjectId(line?.uniformItem) ? line.uniformItem : null,
+      catalogItem: catalogItem?._id || null,
+      name,
+      size: String(line?.size || catalogItem?.size || '').trim(),
+      gender: String(line?.gender || catalogItem?.gender || '').trim(),
+      quantity,
+      unitPrice,
+      amount: quantity * unitPrice,
+    };
+  }));
 }
 
 export const listItems = asyncHandler(async (req, res) => {
@@ -129,6 +162,60 @@ export const updateItem = asyncHandler(async (req, res) => {
   res.json({ success: true, item: doc });
 });
 
+export const listReceiptCatalog = asyncHandler(async (req, res) => {
+  const filter = branchFilter(req);
+  if (req.query.status) filter.status = req.query.status;
+  if (req.query.search) filter.name = new RegExp(escapeRegex(String(req.query.search).trim()), 'i');
+  const items = await UniformCatalogItem.find(filter).sort({ status: 1, name: 1, size: 1 });
+  res.json({ success: true, items });
+});
+
+export const createReceiptCatalogItem = asyncHandler(async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  const price = Number(req.body.price);
+  if (!name) throw new ApiError(400, 'Uniform part name is required');
+  if (!Number.isInteger(price) || price <= 0) throw new ApiError(400, 'Enter a whole-number price greater than zero');
+  const gender = String(req.body.gender || 'UNISEX').toUpperCase();
+  if (!['BOYS', 'GIRLS', 'UNISEX'].includes(gender)) throw new ApiError(400, 'Select a valid uniform part audience');
+  const item = await UniformCatalogItem.create(withBranch(req, {
+    name, gender, size: String(req.body.size || 'FREE').trim() || 'FREE', price,
+    status: req.body.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE', createdBy: req.user._id,
+  }));
+  await recordAudit(withBranch(req, { user: req.user, action: 'CREATE', module: 'UNIFORM_CATALOG', recordId: item._id, recordLabel: `${item.name} (${item.size})`, newValue: item.toObject() }));
+  res.status(201).json({ success: true, item });
+});
+
+export const updateReceiptCatalogItem = asyncHandler(async (req, res) => {
+  const item = await UniformCatalogItem.findOne(branchFilter(req, { _id: req.params.id }));
+  if (!item) throw new ApiError(404, 'Uniform receipt part not found');
+  const before = item.toObject();
+  if (req.body.name !== undefined) item.name = String(req.body.name).trim();
+  if (req.body.gender !== undefined) {
+    const gender = String(req.body.gender).toUpperCase();
+    if (!['BOYS', 'GIRLS', 'UNISEX'].includes(gender)) throw new ApiError(400, 'Select a valid uniform part audience');
+    item.gender = gender;
+  }
+  if (req.body.size !== undefined) item.size = String(req.body.size).trim() || 'FREE';
+  if (req.body.price !== undefined) {
+    const price = Number(req.body.price);
+    if (!Number.isInteger(price) || price <= 0) throw new ApiError(400, 'Enter a whole-number price greater than zero');
+    item.price = price;
+  }
+  if (req.body.status !== undefined) {
+    if (!['ACTIVE', 'INACTIVE'].includes(req.body.status)) throw new ApiError(400, 'Select a valid uniform part status');
+    item.status = req.body.status;
+  }
+  await item.save();
+  const changes = diffObjects(before, item.toObject(), ['name', 'gender', 'size', 'price', 'status']);
+  if (changes) await recordAudit(withBranch(req, {
+    user: req.user, action: 'UPDATE', module: 'UNIFORM_CATALOG', recordId: item._id,
+    recordLabel: `${item.name} (${item.size})`,
+    oldValue: Object.fromEntries(Object.entries(changes).map(([key, value]) => [key, value.from])),
+    newValue: Object.fromEntries(Object.entries(changes).map(([key, value]) => [key, value.to])),
+  }));
+  res.json({ success: true, item });
+});
+
 export const recordStockTransaction = asyncHandler(async (req, res) => {
   const item = await UniformItem.findOne(branchFilter(req, { _id: req.params.id }));
   if (!item) throw new ApiError(404, 'Uniform item not found');
@@ -169,7 +256,7 @@ export const listStockTransactions = asyncHandler(async (req, res) => {
 });
 
 export const issueToStudent = asyncHandler(async (req, res) => {
-  const { student: studentRef, academicYear, term, items, notes } = req.body;
+  const { student: studentRef, academicYear, term, items, notes, saveAsDraft = false } = req.body;
   if (!studentRef || !Array.isArray(items) || !items.length) throw new ApiError(400, 'Student and at least one item are required');
   if (!mongoose.isValidObjectId(studentRef)) throw new ApiError(400, 'Invalid student identifier');
 
@@ -188,23 +275,7 @@ export const issueToStudent = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Term does not belong to the student academic year');
   }
 
-  const lineItems = items.map((line) => {
-    const name = String(line?.name || '').trim();
-    const quantity = Number(line?.quantity ?? line?.qty ?? 1);
-    const unitPrice = Number(line?.unitPrice ?? line?.price);
-    if (!name) throw new ApiError(400, 'Enter a name for every uniform receipt item');
-    if (!Number.isInteger(quantity) || quantity <= 0) throw new ApiError(400, `Quantity for ${name} must be a positive whole number`);
-    if (!Number.isInteger(unitPrice) || unitPrice <= 0) throw new ApiError(400, `Enter a valid whole-number price for ${name}`);
-    return {
-      uniformItem: mongoose.isValidObjectId(line?.uniformItem) ? line.uniformItem : null,
-      name,
-      size: String(line?.size || '').trim(),
-      gender: String(line?.gender || '').trim(),
-      quantity,
-      unitPrice,
-      amount: quantity * unitPrice,
-    };
-  });
+  const lineItems = await normalizeReceiptItems(items, req);
 
   const totalAmount = lineItems.reduce((a, it) => a + it.amount, 0);
   const paidAgg = await Payment.aggregate([
@@ -213,11 +284,11 @@ export const issueToStudent = asyncHandler(async (req, res) => {
   ]);
   const uniformPaid = paidAgg[0]?.total || 0;
   const priorIssuances = await UniformIssuance.find(branchFilter(req, {
-    student: student._id, academicYear: yearId, term: termName, status: { $ne: 'RETURNED' },
+    student: student._id, academicYear: yearId, term: termName, status: { $in: ['ISSUED', 'PARTIALLY_RETURNED'] },
   })).select('items.amount');
   const alreadyAllocated = priorIssuances.reduce((sum, receipt) => sum + receipt.items.reduce((lineSum, line) => lineSum + Number(line.amount || 0), 0), 0);
   const availableForReceipt = Math.max(0, uniformPaid - alreadyAllocated);
-  if (totalAmount !== availableForReceipt) {
+  if (!saveAsDraft && totalAmount !== availableForReceipt) {
     throw new ApiError(400, `Receipt total must match the available uniform payment (${availableForReceipt.toLocaleString()} RWF)`);
   }
 
@@ -228,25 +299,30 @@ export const issueToStudent = asyncHandler(async (req, res) => {
     items: lineItems,
     notes: notes || '',
     issuedBy: req.user._id,
+    status: saveAsDraft ? 'DRAFT' : 'ISSUED',
+    approvedBy: saveAsDraft ? null : req.user._id,
+    approvedAt: saveAsDraft ? null : new Date(),
   }));
 
   await recordAudit(withBranch(req, {
     user: req.user,
-    action: 'ISSUE_UNIFORMS',
+    action: saveAsDraft ? 'SAVE_UNIFORM_DRAFT' : 'ISSUE_UNIFORMS',
     module: 'UNIFORMS',
     recordId: doc._id,
     recordLabel: `${student.studentId} - ${student.firstName} ${student.lastName}`,
     newValue: { items: lineItems.map((l) => `${l.name}${l.size ? ` (${l.size})` : ''} x${l.quantity} @ ${l.unitPrice}`), totalAmount },
   }));
 
-  await notify(withBranch(req, {
-    title: 'Uniforms issued',
-    message: `Uniforms issued to ${student.firstName} ${student.lastName} (${student.studentId})`,
-    type: 'UNIFORM',
-    relatedRecord: { module: 'uniforms', id: String(doc._id) },
-    createdBy: req.user._id,
-    audienceRoles: ['SUPER_ADMIN', 'ACCOUNTANT'],
-  }));
+  if (!saveAsDraft) {
+    await notify(withBranch(req, {
+      title: 'Uniforms issued',
+      message: `Uniforms issued to ${student.firstName} ${student.lastName} (${student.studentId})`,
+      type: 'UNIFORM',
+      relatedRecord: { module: 'uniforms', id: String(doc._id) },
+      createdBy: req.user._id,
+      audienceRoles: ['SUPER_ADMIN', 'ACCOUNTANT'],
+    }));
+  }
 
   const populated = await doc.populate('issuedBy', 'fullName username');
   res.status(201).json({ success: true, item: populated, uniformPaid, availableForReceipt });
@@ -284,7 +360,7 @@ export const verifyStudent = asyncHandler(async (req, res) => {
   const [packageItems, entitlements, issuances] = await Promise.all([
     UniformItem.find(branchFilter(req, { status: 'ACTIVE' })).sort({ createdAt: 1 }),
     UniformEntitlement.find(branchFilter(req, { student: student._id, academicYear: student.academicYear._id, term: student.term })),
-    UniformIssuance.find(branchFilter(req, { student: student._id, academicYear: student.academicYear._id, term: student.term })).sort('-createdAt'),
+    UniformIssuance.find(branchFilter(req, { student: student._id, academicYear: student.academicYear._id, term: student.term, status: { $in: ['ISSUED', 'PARTIALLY_RETURNED'] } })).sort('-createdAt'),
   ]);
 
   const entByItem = new Map(entitlements.map((e) => [String(e.uniformItem), e]));
@@ -353,7 +429,7 @@ export const studentUniformBalance = asyncHandler(async (req, res) => {
       { $match: branchFilter(req, { student: student._id, academicYear: academicYearId, term, feeType: 'UNIFORM', status: 'ACTIVE' }) },
       { $group: { _id: null, total: { $sum: '$amount' } } },
     ]),
-    UniformIssuance.find(branchFilter(req, { student: student._id, academicYear: academicYearId, term, status: { $ne: 'RETURNED' } })).select('items.amount'),
+    UniformIssuance.find(branchFilter(req, { student: student._id, academicYear: academicYearId, term, status: { $in: ['ISSUED', 'PARTIALLY_RETURNED'] } })).select('items.amount'),
   ]);
 
   const paid = paidAgg[0]?.total || 0;
@@ -404,7 +480,7 @@ export const distributionReport = asyncHandler(async (req, res) => {
       { $group: { _id: '$uniformItem', paidCount: { $sum: 1 }, paidValue: { $sum: '$amountCovered' } } },
     ]),
     UniformIssuance.aggregate([
-      ...(Object.keys(filter).length ? [{ $match: filter }] : []),
+      { $match: { ...filter, status: { $in: ['ISSUED', 'PARTIALLY_RETURNED'] } } },
       { $unwind: '$items' },
       { $group: { _id: '$items.uniformItem', issuedQty: { $sum: '$items.quantity' } } },
     ]),
@@ -461,7 +537,7 @@ export const getIssuance = asyncHandler(async (req, res) => {
   const doc = await UniformIssuance.findOne(branchFilter(req, { _id: req.params.id }))
     .populate({ path: 'student', select: 'studentId firstName lastName class gender motherPhone fatherPhone' , populate: { path: 'class', select: 'name' } })
     .populate('academicYear', 'name')
-    .populate('issuedBy', 'fullName username role');
+    .populate('issuedBy approvedBy', 'fullName username role');
   if (!doc) throw new ApiError(404, 'Uniform issuance not found');
 
   const paidAgg = await Payment.aggregate([
@@ -472,7 +548,7 @@ export const getIssuance = asyncHandler(async (req, res) => {
   const totalAmount = (doc.items || []).reduce((a, it) => a + Number(it.amount || 0), 0);
   const otherIssuances = await UniformIssuance.find(branchFilter(req, {
     _id: { $ne: doc._id }, student: doc.student?._id || doc.student,
-    academicYear: doc.academicYear?._id || doc.academicYear, term: doc.term, status: { $ne: 'RETURNED' },
+    academicYear: doc.academicYear?._id || doc.academicYear, term: doc.term, status: { $in: ['ISSUED', 'PARTIALLY_RETURNED'] },
   })).select('items.amount');
   const allocatedElsewhere = otherIssuances.reduce((sum, receipt) => sum + receipt.items.reduce((lineSum, line) => lineSum + Number(line.amount || 0), 0), 0);
   res.json({
@@ -483,6 +559,103 @@ export const getIssuance = asyncHandler(async (req, res) => {
     availableForReceipt: Math.max(0, uniformPaid - allocatedElsewhere),
     remainingPaid: Math.max(0, uniformPaid - allocatedElsewhere - totalAmount),
   });
+});
+
+export const approveIssuance = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Uniform receipt not found');
+  const doc = await UniformIssuance.findOne(branchFilter(req, { _id: req.params.id }));
+  if (!doc) throw new ApiError(404, 'Uniform receipt not found');
+  if (doc.status !== 'DRAFT') throw new ApiError(400, 'Only a saved draft can be approved');
+
+  const [paidAgg, otherIssuances] = await Promise.all([
+    Payment.aggregate([
+      { $match: branchFilter(req, { student: doc.student, academicYear: doc.academicYear, term: doc.term, feeType: 'UNIFORM', status: 'ACTIVE' }) },
+      { $group: { _id: null, total: { $sum: '$amount' } } },
+    ]),
+    UniformIssuance.find(branchFilter(req, {
+      _id: { $ne: doc._id }, student: doc.student, academicYear: doc.academicYear,
+      term: doc.term, status: { $in: ['ISSUED', 'PARTIALLY_RETURNED'] },
+    })).select('items.amount'),
+  ]);
+  const uniformPaid = paidAgg[0]?.total || 0;
+  const allocatedElsewhere = otherIssuances.reduce((sum, receipt) => sum + receipt.items.reduce((lineSum, line) => lineSum + Number(line.amount || 0), 0), 0);
+  const availableForReceipt = Math.max(0, uniformPaid - allocatedElsewhere);
+  const totalAmount = doc.items.reduce((sum, line) => sum + Number(line.amount || 0), 0);
+  if (totalAmount !== availableForReceipt) {
+    throw new ApiError(400, `Receipt total must match the available uniform payment (${availableForReceipt.toLocaleString()} RWF)`);
+  }
+
+  doc.status = 'ISSUED';
+  doc.approvedBy = req.user._id;
+  doc.approvedAt = new Date();
+  await doc.save();
+  await recordAudit(withBranch(req, {
+    user: req.user, action: 'APPROVE_UNIFORM_RECEIPT', module: 'UNIFORMS', recordId: doc._id,
+    recordLabel: `Uniform receipt for ${doc.student}`, newValue: { status: doc.status, totalAmount },
+  }));
+  await notify(withBranch(req, {
+    title: 'Uniform receipt approved',
+    message: `A uniform receipt was approved for ${doc.student}`,
+    type: 'UNIFORM', relatedRecord: { module: 'uniforms', id: String(doc._id) }, createdBy: req.user._id,
+    audienceRoles: ['SUPER_ADMIN', 'ACCOUNTANT'],
+  }));
+  const item = await UniformIssuance.findById(doc._id)
+    .populate({ path: 'student', select: 'studentId firstName lastName class', populate: { path: 'class', select: 'name' } })
+    .populate('academicYear', 'name')
+    .populate('issuedBy approvedBy', 'fullName username role');
+  res.json({ success: true, item, uniformPaid, availableForReceipt, totalAmount });
+});
+
+export const issueUploadSignature = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Uniform receipt not found');
+  const doc = await UniformIssuance.findOne(branchFilter(req, { _id: req.params.id })).select('_id');
+  if (!doc) throw new ApiError(404, 'Uniform receipt not found');
+  const contentType = String(req.body.contentType || '').toLowerCase();
+  const formats = { 'image/png': { format: 'png', resourceType: 'image' }, 'application/pdf': { format: 'pdf', resourceType: 'raw' } };
+  const file = formats[contentType];
+  if (!file) throw new ApiError(400, 'Only PNG and PDF receipts are supported');
+  const { cloudName, apiKey, apiSecret, folder } = cloudinaryReceiptConfig();
+  const timestamp = Math.floor(Date.now() / 1000);
+  const publicId = `uniform-${doc._id}-${timestamp}-${Math.random().toString(36).slice(2, 8)}`;
+  const params = { folder, public_id: publicId, timestamp };
+  res.json({
+    success: true,
+    upload: {
+      cloudName, apiKey, folder, publicId, timestamp, resourceType: file.resourceType, format: file.format,
+      signature: signCloudinaryUpload(params, apiSecret),
+    },
+  });
+});
+
+export const attachIssuanceFile = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ApiError(404, 'Uniform receipt not found');
+  const { cloudinaryPublicId, url, resourceType, format, originalName, bytes } = req.body;
+  if (!['image', 'raw'].includes(resourceType) || !['png', 'pdf'].includes(format)) throw new ApiError(400, 'Unsupported uniform receipt attachment type');
+  if ((format === 'png' && resourceType !== 'image') || (format === 'pdf' && resourceType !== 'raw')) throw new ApiError(400, 'Receipt attachment type does not match its format');
+  if (!Number.isFinite(Number(bytes)) || Number(bytes) <= 0 || Number(bytes) > 8_000_000) throw new ApiError(400, 'Receipt attachment must be smaller than 8 MB');
+  const { cloudName } = cloudinaryReceiptConfig();
+  const expectedFilePrefix = `uniform-${req.params.id}-`;
+  const escapedCloud = cloudName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const publicIdFile = String(cloudinaryPublicId || '').split('/').pop();
+  if (!publicIdFile.startsWith(expectedFilePrefix) || !new RegExp(`^https://res\\.cloudinary\\.com/${escapedCloud}/(?:image|raw)/upload/`).test(String(url || ''))) {
+    throw new ApiError(400, 'Cloudinary receipt attachment could not be verified');
+  }
+  const doc = await UniformIssuance.findOne(branchFilter(req, { _id: req.params.id }));
+  if (!doc) throw new ApiError(404, 'Uniform receipt not found');
+  if (doc.attachments.some((attachment) => attachment.cloudinaryPublicId === cloudinaryPublicId)) {
+    return res.json({ success: true, item: doc });
+  }
+  doc.attachments.push({
+    cloudinaryPublicId, url, resourceType, format,
+    originalName: String(originalName || `uniform-receipt.${format}`).slice(0, 180),
+    bytes: Number(bytes), uploadedBy: req.user._id,
+  });
+  await doc.save();
+  await recordAudit(withBranch(req, {
+    user: req.user, action: 'ATTACH_UNIFORM_RECEIPT', module: 'UNIFORMS', recordId: doc._id,
+    recordLabel: doc.attachments.at(-1).originalName, newValue: { format, bytes: Number(bytes) },
+  }));
+  res.status(201).json({ success: true, item: doc });
 });
 
 export const updateIssuance = asyncHandler(async (req, res) => {
@@ -507,32 +680,15 @@ export const updateIssuance = asyncHandler(async (req, res) => {
   const uniformPaid = paidAgg[0]?.total || 0;
   const allOtherIssuances = await UniformIssuance.find(branchFilter(req, {
     _id: { $ne: doc._id }, student: student._id, academicYear: doc.academicYear,
-    term: termName, status: { $ne: 'RETURNED' },
+    term: termName, status: { $in: ['ISSUED', 'PARTIALLY_RETURNED'] },
   })).select('items.amount');
   const allocatedElsewhere = allOtherIssuances.reduce((sum, receipt) => sum + receipt.items.reduce((lineSum, line) => lineSum + Number(line.amount || 0), 0), 0);
   const availableForReceipt = Math.max(0, uniformPaid - allocatedElsewhere);
 
-  const lineItems = items.map((line) => {
-    const name = String(line?.name || '').trim();
-    const quantity = Number(line?.quantity ?? line?.qty ?? 1);
-    const legacyUnitPrice = Number(line?.amount) / quantity;
-    const unitPrice = Number(line?.unitPrice ?? line?.price ?? legacyUnitPrice);
-    if (!name) throw new ApiError(400, 'Enter a name for every uniform receipt item');
-    if (!Number.isInteger(quantity) || quantity <= 0) throw new ApiError(400, `Quantity for ${name} must be a positive whole number`);
-    if (!Number.isInteger(unitPrice) || unitPrice <= 0) throw new ApiError(400, `Enter a valid whole-number price for ${name}`);
-    return {
-      uniformItem: mongoose.isValidObjectId(line?.uniformItem) ? line.uniformItem : null,
-      name,
-      size: String(line?.size || '').trim(),
-      gender: String(line?.gender || '').trim(),
-      quantity,
-      unitPrice,
-      amount: quantity * unitPrice,
-    };
-  });
+  const lineItems = await normalizeReceiptItems(items, req);
 
   const totalAmount = lineItems.reduce((a, it) => a + it.amount, 0);
-  if (totalAmount !== availableForReceipt) throw new ApiError(400, `Receipt total must match the available uniform payment (${availableForReceipt.toLocaleString()} RWF)`);
+  if (doc.status !== 'DRAFT' && totalAmount !== availableForReceipt) throw new ApiError(400, `Receipt total must match the available uniform payment (${availableForReceipt.toLocaleString()} RWF)`);
 
   doc.items = lineItems;
   doc.notes = notes ?? doc.notes;
@@ -552,6 +708,6 @@ export const updateIssuance = asyncHandler(async (req, res) => {
   const populated = await UniformIssuance.findById(doc._id)
     .populate({ path: 'student', select: 'studentId firstName lastName class', populate: { path: 'class', select: 'name' } })
     .populate('academicYear', 'name')
-    .populate('issuedBy', 'fullName username');
+    .populate('issuedBy approvedBy', 'fullName username');
   res.json({ success: true, item: populated, uniformPaid, totalAmount, availableForReceipt });
 });

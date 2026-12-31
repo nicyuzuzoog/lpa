@@ -11,6 +11,7 @@ const uniformIssuanceSchema = new mongoose.Schema(
         // Optional catalog reference. Supplier receipts may contain manually
         // entered lines and must not depend on school stock records.
         uniformItem: { type: mongoose.Schema.Types.ObjectId, ref: 'UniformItem', default: null },
+        catalogItem: { type: mongoose.Schema.Types.ObjectId, ref: 'UniformCatalogItem', default: null },
         name: { type: String, required: true, trim: true },
         size: { type: String, default: '' },
         gender: { type: String, default: '' },
@@ -19,9 +20,21 @@ const uniformIssuanceSchema = new mongoose.Schema(
         amount: { type: Number, default: 0 },
       },
     ],
-    status: { type: String, enum: ['ISSUED', 'RETURNED', 'PARTIALLY_RETURNED'], default: 'ISSUED' },
+    status: { type: String, enum: ['DRAFT', 'ISSUED', 'RETURNED', 'PARTIALLY_RETURNED'], default: 'ISSUED' },
     notes: { type: String, default: '' },
     issuedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    approvedAt: { type: Date, default: null },
+    attachments: [{
+      cloudinaryPublicId: { type: String, required: true },
+      url: { type: String, required: true },
+      resourceType: { type: String, enum: ['image', 'raw'], required: true },
+      format: { type: String, enum: ['png', 'pdf'], required: true },
+      originalName: { type: String, required: true },
+      bytes: { type: Number, default: 0 },
+      uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      uploadedAt: { type: Date, default: Date.now },
+    }],
   },
   { timestamps: true }
 );

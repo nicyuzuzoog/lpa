@@ -181,7 +181,7 @@ export const uniformReport = asyncHandler(async (req, res) => {
       ...(year ? { academicYear: year._id } : {}),
       ...(term ? { term } : {}),
       ...(req.query.student ? { student: req.query.student } : {}),
-      status: { $ne: 'RETURNED' },
+      status: { $in: ['ISSUED', 'PARTIALLY_RETURNED'] },
     }))
       .populate({ path: 'student', select: 'studentId firstName lastName class', populate: { path: 'class', select: 'name' } })
       .populate('academicYear', 'name')

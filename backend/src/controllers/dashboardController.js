@@ -130,7 +130,7 @@ async function commonStats(req, user, year, term) {
             { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
           ])
         : Promise.resolve([]),
-      UniformIssuance.countDocuments(branchFilter(req, year && term ? { academicYear: year._id, term } : {})),
+      UniformIssuance.countDocuments(branchFilter(req, { ...(year && term ? { academicYear: year._id, term } : {}), status: { $in: ['ISSUED', 'PARTIALLY_RETURNED'] } })),
       Notification.countDocuments({ ...b, audience: user._id, readBy: { $ne: user._id } }),
       Payment.find({ ...bPay })
         .populate({ path: 'student', select: 'studentId firstName lastName' })
