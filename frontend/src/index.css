@@ -286,6 +286,29 @@ input[type='number'] {
     box-shadow: none !important;
     break-inside: avoid;
   }
+  body:has(.inventory-purchase-receipt) {
+    min-width: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body:has(.inventory-purchase-receipt) #root,
+  body:has(.inventory-purchase-receipt) #root > * {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .inventory-purchase-receipt {
+    width: 180mm !important;
+    max-width: 180mm !important;
+    margin: 0 auto !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 5mm !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
 }
 
 /* ------------------------------------------------------------------ */

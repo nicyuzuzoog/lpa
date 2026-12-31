@@ -16,6 +16,14 @@ export function cloudinaryReceiptConfig() {
   };
 }
 
+export function cloudinaryInventoryConfig() {
+  const config = cloudinaryReceiptConfig();
+  return {
+    ...config,
+    folder: (process.env.CLOUDINARY_INVENTORY_RECEIPTS_FOLDER || 'lpa/inventory-receipts').trim(),
+  };
+}
+
 export function signCloudinaryUpload(params, apiSecret) {
   const canonical = Object.keys(params)
     .sort()

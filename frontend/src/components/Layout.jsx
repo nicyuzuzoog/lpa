@@ -36,6 +36,7 @@ const NAV = [
     section: 'Stock',
     items: [
       { to: '/app/uniforms', label: 'Uniforms', icon: 'bi-tag', perm: 'uniforms:read', end: true },
+      { to: '/app/inventory', label: 'Inventory Purchases', icon: 'bi-box-seam', perm: 'inventory:read' },
     ],
   },
   {

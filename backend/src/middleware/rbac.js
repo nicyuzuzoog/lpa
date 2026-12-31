@@ -29,6 +29,10 @@ export const PERMISSIONS = {
   'uniforms:manage': ['SUPER_ADMIN', 'ACCOUNTANT'],
   'uniforms:issue': ['SUPER_ADMIN', 'ACCOUNTANT'],
 
+  'inventory:read': ALL,
+  'inventory:create': ['SUPER_ADMIN', 'ACCOUNTANT'],
+  'inventory:approve': ['SUPER_ADMIN', 'ACCOUNTANT'],
+
   'transport:read': ALL,
   'transport:manage': ['SUPER_ADMIN', 'ACCOUNTANT'],
 

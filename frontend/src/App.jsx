@@ -21,6 +21,8 @@ import Receipt from './pages/Receipt.jsx';
 import UniformReceipt from './pages/UniformReceipt.jsx';
 import Uniforms from './pages/Uniforms.jsx';
 import UniformVerify from './pages/UniformVerify.jsx';
+import Inventory from './pages/Inventory.jsx';
+import InventoryPurchaseReceipt from './pages/InventoryPurchaseReceipt.jsx';
 import Reports from './pages/Reports.jsx';
 import Notifications from './pages/Notifications.jsx';
 import AuditLog from './pages/AuditLog.jsx';
@@ -93,6 +95,8 @@ export default function App() {
         <Route path="uniforms/receipts" element={<Protected perm="uniforms:read"><Uniforms receiptsOnly /></Protected>} />
         <Route path="uniforms/issuances/:id/receipt" element={<Protected perm="uniforms:read"><UniformReceipt /></Protected>} />
         <Route path="uniforms/verify/:id" element={<Protected perm="uniforms:read"><UniformVerify /></Protected>} />
+        <Route path="inventory" element={<Protected perm="inventory:read"><Inventory /></Protected>} />
+        <Route path="inventory/purchases/:id/receipt" element={<Protected perm="inventory:read"><InventoryPurchaseReceipt /></Protected>} />
         <Route path="reports" element={<Protected perm="reports:read"><Reports /></Protected>} />
         <Route path="notifications" element={<Protected perm="notifications:read"><Notifications /></Protected>} />
         <Route path="audit" element={<Protected perm="audit:read"><AuditLog /></Protected>} />

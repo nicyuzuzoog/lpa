@@ -23,6 +23,7 @@ import settingRoutes from './routes/settings.js';
 import dashboardRoutes from './routes/dashboard.js';
 import branchRoutes from './routes/branches.js';
 import transportRoutes from './routes/transport.js';
+import inventoryRoutes from './routes/inventory.js';
 
 const app = express();
 
@@ -104,6 +105,7 @@ app.use('/api/settings', settingRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/branches', branchRoutes);
 app.use('/api/transport', transportRoutes);
+app.use('/api/inventory', inventoryRoutes);
 
 // Error handlers must come after the routes.
 app.use(notFound);
